@@ -4,7 +4,6 @@ import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { SearchBar } from "@/components/ui/SearchBar";
 import { SpotlightCard } from "@/components/ui/SpotlightCard";
-import { useSafetyData } from "@/app/hooks/useSafetyData";
 import { Wind, ShieldAlert, Sparkles, Activity, Zap, BarChart3, CloudRain } from "lucide-react";
 
 const popularCities = ["Mumbai", "Delhi", "Bangalore", "Chennai", "Hyderabad", "Kolkata"];
@@ -21,10 +20,8 @@ const MarqueeContent = () => (
 
 export default function HomePage() {
   const router = useRouter();
-  const { search, loading } = useSafetyData();
 
   const handleSearch = (city: string) => {
-    search(city);
     router.push(`/dashboard?city=${encodeURIComponent(city)}`);
   };
 
@@ -80,7 +77,6 @@ export default function HomePage() {
               <SearchBar
                 onSearch={handleSearch}
                 placeholder="Check safety in your city..."
-                isLoading={loading}
               />
             </div>
             

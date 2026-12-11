@@ -5,7 +5,6 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
-from lifecheckai.backend.app.config import SCHEDULER_CITIES
 from lifecheckai.backend.app.models.safety_model import (
     Air,
     AlertItem,
@@ -21,7 +20,7 @@ from lifecheckai.backend.app.services.redis_service import (
     save_city_data,
 )
 from lifecheckai.backend.app.services.firms_service import get_nearby_fires
-from lifecheckai.backend.app.services.maps_service import get_coordinates
+from lifecheckai.backend.app.services.maps_service import LocationLookupUnavailable, get_coordinates
 from lifecheckai.backend.app.services.maps_service import get_place_from_coordinates
 from lifecheckai.backend.app.services.maps_service import suggest_locations
 from lifecheckai.backend.app.services.open_meteo_service import get_forecast
@@ -59,7 +58,7 @@ def get_city_safety_snapshot(city: str, allow_partial: bool = False, refresh: bo
     city_key = city.strip().lower()
 
     cached = None if refresh else get_city_data(city_key)
-    if cached and _is_v2_snapshot(cached):
+    if cached and _is_v2_snapshot(cached) and (cached.get("geocoding") or {}).get("source") in {"city_catalog", "google_geocoding"}:
         normalized_cached = _normalize_snapshot_payload(cached, city)
         return {
             "source": "realtime_cache",
@@ -68,9 +67,12 @@ def get_city_safety_snapshot(city: str, allow_partial: bool = False, refresh: bo
             **normalized_cached,
         }
 
-    coords = get_coordinates(city)
+    try:
+        coords = get_coordinates(city)
+    except LocationLookupUnavailable as exc:
+        raise HTTPException(503, "City lookup is unavailable. Try Delhi, Mumbai or another listed city.") from exc
     if not coords:
-        raise HTTPException(status_code=404, detail=f"City '{city}' not found")
+        raise HTTPException(status_code=404, detail=f"No matching place in India for '{city}'. Try a nearby city.")
 
     lat = coords["lat"]
     lon = coords["lon"]
@@ -87,7 +89,7 @@ def get_city_safety_snapshot(city: str, allow_partial: bool = False, refresh: bo
             raise HTTPException(status_code=502, detail="Air quality data unavailable")
 
     result = _build_snapshot(
-        city=city,
+        city=coords["city"],
         coords=coords,
         weather_data=weather_data,
         air_data=air_data,
@@ -116,8 +118,10 @@ def check_safety_by_coordinates(
     lat: float = Query(..., ge=-90, le=90),
     lon: float = Query(..., ge=-180, le=180),
 ):
-    resolved = get_place_from_coordinates(lat, lon) or {}
-    city = str(resolved.get("city") or "Current Location")
+    resolved = get_place_from_coordinates(lat, lon)
+    if resolved is None:
+        raise HTTPException(404, "This location is outside the supported area. Search for an Indian city.")
+    city = resolved["city"]
 
     weather_data = get_weather(lat, lon)
     air_data = get_air_quality(lat, lon)
@@ -205,18 +209,6 @@ def _is_v2_snapshot(snapshot: dict) -> bool:
 
 def _load_live_cities() -> list[dict]:
     cities = get_all_cities()
-    existing_keys = {str(row.get("city", "")).strip().lower() for row in cities}
-    missing_cities = [
-        city for city in SCHEDULER_CITIES if city.strip().lower() not in existing_keys
-    ]
-
-    if missing_cities:
-        for city in missing_cities:
-            try:
-                get_city_safety_snapshot(city, True)
-            except Exception as exc:
-                print(f"[LIVE CITIES WARMUP ERROR] {city}: {exc}")
-        cities = get_all_cities()
 
     normalized: list[dict] = []
     for row in cities:

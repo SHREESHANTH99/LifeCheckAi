@@ -26,9 +26,10 @@ export interface LiveCitiesResponse {
 /**
  * Fetch complete safety snapshot for a city name, validated via Zod schema.
  */
-export async function getSafetyByCity(city: string): Promise<SafetyDataValidated> {
+export async function getSafetyByCity(city: string, signal?: AbortSignal): Promise<SafetyDataValidated> {
   const raw = await apiClient<unknown>("/api/check-safety", {
     params: { city },
+    signal,
   });
   return parseSafetyResponse(raw);
 }

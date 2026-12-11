@@ -2,7 +2,10 @@
 
 import { motion } from "framer-motion";
 import { useCallback, useEffect, useMemo, useState, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { getSafetyByCity } from "@/lib/api/safety";
+import { safetyKeys } from "@/hooks/queries/queryKeys";
 import { useSafetyData } from "@/app/hooks/useSafetyData";
 import { SearchBar } from "@/components/ui/SearchBar";
 import { Card } from "@/components/ui/Card";
@@ -78,8 +81,18 @@ const itemVariants = {
 };
 
 function DashboardPageContent() {
-  const { data, loading, error, city, search, refresh, lastUpdated, locateMe } = useSafetyData();
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const clearCity = useCallback(() => router.push("/dashboard"), [router]);
+  const { data, loading, error, city, search: selectCity, refresh, lastUpdated, locateMe } =
+    useSafetyData(searchParams.get("city") ?? undefined, clearCity);
+  const search = useCallback((input: string) => {
+    const requested = normalizeCityName(input);
+    if (!requested) return;
+    selectCity(requested);
+    router.push(`/dashboard?city=${encodeURIComponent(requested)}`);
+  }, [router, selectCity]);
   const { watcherCount } = useCityRealtime(data?.city || city, data?.coordinates);
   const [monitoredCities, setMonitoredCities] = useState<string[]>([]);
   const [monitoredData, setMonitoredData] = useState<Record<string, MonitoredCitySnapshot>>({});
@@ -112,33 +125,30 @@ function DashboardPageContent() {
   }, []);
 
   useEffect(() => {
-    if (!data?.city || monitoredCities.length > 0) return;
-    setMonitoredCities([normalizeCityName(data.city)]);
-  }, [data?.city, monitoredCities.length]);
-
-  useEffect(() => {
     if (monitoredCities.length === 0) return;
     localStorage.setItem(MONITORED_CITIES_KEY, JSON.stringify(monitoredCities));
   }, [monitoredCities]);
 
   const fetchMonitoredCity = useCallback(async (cityName: string): Promise<MonitoredCitySnapshot> => {
-    const response = await fetch(`${API_BASE}/api/check-safety?city=${encodeURIComponent(cityName)}`);
-    if (!response.ok) throw new Error(`Unable to refresh ${cityName}`);
-    const payload = await response.json();
-    const air = payload.air_quality ?? payload.air ?? {};
-    const weather = payload.weather ?? {};
+    const payload = await queryClient.fetchQuery({
+      queryKey: safetyKeys.city(cityName),
+      queryFn: ({ signal }) => getSafetyByCity(cityName, signal),
+      staleTime: 60_000,
+    });
+    const air = payload.air_quality;
+    const weather = payload.weather;
     return {
       city: payload.city || cityName,
       verdict: payload.overall?.verdict || "UNKNOWN",
       summary: payload.overall?.summary || "No summary available.",
       aqi: typeof air?.aqi === "number" ? air.aqi : null,
-      temp: typeof weather?.temp_celsius === "number" ? weather.temp_celsius : typeof weather?.temp === "number" ? weather.temp : null,
-      humidity: typeof weather?.humidity_percent === "number" ? weather.humidity_percent : typeof weather?.humidity === "number" ? weather.humidity : null,
+      temp: weather.temp_celsius ?? null,
+      humidity: weather.humidity_percent ?? null,
       pollenLevel: payload.pollen?.level || "",
       source: payload.source || "live",
       updatedAt: Date.now(),
     };
-  }, []);
+  }, [queryClient]);
 
   const refreshMonitoredCities = useCallback(async (cityList: string[]) => {
     if (cityList.length === 0) return;
@@ -211,11 +221,6 @@ function DashboardPageContent() {
     const merged = [...monitoredCities, ...QUICK_CITY_OPTIONS];
     return merged.filter((c, i) => merged.findIndex((x) => x.toLowerCase() === c.toLowerCase()) === i);
   }, [monitoredCities]);
-
-  useEffect(() => {
-    const cityParam = searchParams.get("city");
-    if (cityParam && cityParam !== city) search(cityParam);
-  }, [searchParams, city, search]);
 
   useEffect(() => {
     const onLocate = () => locateMe();
