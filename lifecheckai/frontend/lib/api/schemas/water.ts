@@ -34,6 +34,7 @@ export const WaterResolvedPlaceSchema = z.object({
   city: z.string().nullable().optional(),
   formatted_address: z.string().nullable().optional(),
   state: z.string().nullable().optional(),
+  coordinate_source: z.string().optional(),
 });
 
 export const WaterPredictionSchema = z.object({

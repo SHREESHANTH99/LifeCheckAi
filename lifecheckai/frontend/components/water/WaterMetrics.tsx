@@ -19,14 +19,14 @@ interface WaterMetricsProps {
   prediction?: WaterPrediction | null;
 }
 
-export function WaterRiskSummary({ prediction }: Pick<WaterMetricsProps, 'prediction'>) {
+export function WaterRiskSummary({ prediction, forecastOnly = false }: Pick<WaterMetricsProps, 'prediction'> & { forecastOnly?: boolean }) {
   if (!prediction) return null;
   const drivers = (prediction.shap_drivers ?? []).slice(0, 3);
   const scale = Math.max(0.01, ...drivers.map(driver => Math.abs(driver.impact)));
   const labels = { drinkable: 'Drinkable', not_drinkable: 'Not drinkable', unverified: 'Unverified' };
   return (
-    <section className="grid gap-4 rounded-xl border border-white/10 p-4 sm:grid-cols-2">
-      <div>
+    <section className={forecastOnly ? "space-y-3" : "grid gap-4 rounded-xl border border-white/10 p-4 sm:grid-cols-2"}>
+      {!forecastOnly && <div>
         <h3 className="text-sm font-semibold">BIS IS 10500 potability</h3>
         <p className="mt-1 text-sm">{prediction.bis_status ? labels[prediction.bis_status] : prediction.prediction}</p>
         {!!prediction.untested_critical_params?.length && (
@@ -34,7 +34,7 @@ export function WaterRiskSummary({ prediction }: Pick<WaterMetricsProps, 'predic
             Untested critical parameters · {prediction.untested_critical_params.map(name => name.replaceAll('_', ' ')).join(', ')}
           </p>
         )}
-      </div>
+      </div>}
       <div>
         <h3 className="text-sm font-semibold">Next-observed-year chemical risk</h3>
         <p className="mt-1 text-sm">{prediction.deterioration_risk_prob == null

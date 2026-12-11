@@ -88,6 +88,7 @@ export const SafetyDataSchema = z.object({
   air_quality: AirQualitySchema,
   weather: WeatherSchema,
   pollen: PollenSchema,
+  water: z.object({ state: z.string().nullish() }).nullish(),
   source: z.string().default("live"),
   cache_hit: z.boolean().default(false),
   assembled_at: z.string().nullish(),
@@ -131,6 +132,7 @@ export function parseSafetyResponse(raw: unknown): SafetyDataValidated {
       lon: coordinates.lon ?? coordinates.longitude,
     }).data ?? null,
     geocoding: payload.geocoding,
+    water: payload.water,
     assembled_at: payload.assembled_at,
     missing_signals: payload.missing_signals,
     overall: {

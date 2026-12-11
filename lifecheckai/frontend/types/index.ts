@@ -71,6 +71,7 @@ export interface SafetyData {
   air_quality: AirQuality;
   weather: Weather;
   pollen: Pollen;
+  water?: { state?: string | null } | null;
   source: string;
   cache_hit: boolean;
   data_incomplete?: boolean;

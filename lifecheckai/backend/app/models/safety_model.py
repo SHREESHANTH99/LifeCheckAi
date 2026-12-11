@@ -45,6 +45,7 @@ class Weather(BaseModel):
 
 
 class Water(BaseModel):
+    state: str | None = None
     trend: str | None = None
     avg_tds: float | None = None
     avg_ph: float | None = None

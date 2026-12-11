@@ -51,7 +51,7 @@ def predict_water_quality(
     location: str | None = Query(None, description="Optional free-text monitoring location name"),
 ):
     result = ml_service.predict_for_state(state, location=location, station_id=station_id)
-    if not result:
+    if not result or (station_id and result.get("scope") == "state"):
         raise HTTPException(
             status_code=404,
             detail=f"No water quality data was found for '{state}'.",
@@ -60,13 +60,13 @@ def predict_water_quality(
 
 
 @router.get("/trends")
-async def get_water_trends(
+def get_water_trends(
     state: str = Query(..., description="Indian state to get historical water trends for"),
     station_id: str | None = Query(None, description="Optional monitoring location identifier"),
     location: str | None = Query(None, description="Optional free-text monitoring location name"),
 ):
     result = ml_service.get_trends(state, location=location, station_id=station_id)
-    if not result:
+    if not result or (station_id and result.get("scope") == "state"):
         raise HTTPException(
             status_code=404,
             detail=f"No trends data was found for '{state}'.",

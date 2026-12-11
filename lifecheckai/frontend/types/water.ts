@@ -35,6 +35,7 @@ export interface WaterResolvedPlace {
   city?: string | null;
   formatted_address?: string | null;
   state?: string | null;
+  coordinate_source?: string;
 }
 
 export interface WaterPrediction {
@@ -99,6 +100,7 @@ export interface WaterTrends {
 }
 
 export interface WaterModelMetrics {
+  group_cv_roc_auc?: number | null;
   accuracy: number;
   precision: number;
   recall: number;
