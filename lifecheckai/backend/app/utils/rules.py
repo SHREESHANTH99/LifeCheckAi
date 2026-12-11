@@ -2,6 +2,9 @@
 # AIR QUALITY RULES
 # ─────────────────────────────────────────
 
+from math import isnan
+
+
 def air_safety(aqi: int | None) -> dict:
     if aqi is None:
         return {"level": "Unknown", "safe": None, "advice": "Data unavailable"}
@@ -14,34 +17,43 @@ def air_safety(aqi: int | None) -> dict:
         }
     elif aqi <= 100:
         return {
-            "level": "Moderate",
+            "level": "Satisfactory",
             "safe": True,
             "advice": "Air quality is acceptable. Sensitive groups should limit prolonged outdoor activity."
         }
-    elif aqi <= 150:
-        return {
-            "level": "Unhealthy (Sensitive)",
-            "safe": False,
-            "advice": "Unhealthy for sensitive groups. Wear a mask if going out."
-        }
     elif aqi <= 200:
         return {
-            "level": "Unhealthy",
+            "level": "Moderately Polluted",
             "safe": False,
-            "advice": "Air is unhealthy. Limit outdoor activity. Use N95 mask."
+            "advice": "Sensitive groups should reduce prolonged outdoor activity."
         }
     elif aqi <= 300:
         return {
-            "level": "Very Unhealthy",
+            "level": "Poor",
             "safe": False,
-            "advice": "Very unhealthy air. Avoid going outdoors. Close windows."
+            "advice": "Limit prolonged outdoor activity."
+        }
+    elif aqi <= 400:
+        return {
+            "level": "Very Poor",
+            "safe": False,
+            "advice": "Avoid prolonged outdoor activity."
         }
     else:
         return {
-            "level": "Hazardous",
+            "level": "Severe",
             "safe": False,
-            "advice": "HAZARDOUS conditions. Stay indoors. Seek medical help if breathing issues arise."
+            "advice": "Avoid outdoor exertion."
         }
+
+
+def aqi_safety_score(aqi: int | float) -> float:
+    points = ((0, 100), (50, 90), (100, 75), (200, 45), (300, 25), (400, 15), (500, 0))
+    aqi = max(0, min(aqi, 500))
+    for (lower, upper_score), (upper, lower_score) in zip(points, points[1:]):
+        if aqi <= upper:
+            return upper_score + (lower_score - upper_score) * (aqi - lower) / (upper - lower)
+    return 0.0
 
 
 # ─────────────────────────────────────────
@@ -49,9 +61,6 @@ def air_safety(aqi: int | None) -> dict:
 # ─────────────────────────────────────────
 
 def weather_safety(temp: float | None, condition: str = "") -> dict:
-    if temp is None:
-        return {"level": "Unknown", "safe": None, "advice": "Weather data unavailable"}
-
     condition_lower = condition.lower()
 
     # Condition-based checks
@@ -68,6 +77,9 @@ def weather_safety(temp: float | None, condition: str = "") -> dict:
             "safe": False,
             "advice": "Heavy rain/flood risk. Avoid low-lying areas and travel."
         }
+
+    if temp is None:
+        return {"level": "Unknown", "safe": None, "advice": "Weather data unavailable"}
 
     # Temperature-based checks
     if temp >= 45:
@@ -145,21 +157,69 @@ def overall_safety(air: dict, weather: dict, pollen: dict) -> dict:
         weather.get("safe")
     ]
 
-    if all(s is True for s in all_safe if s is not None):
-        return {
-            "verdict": "SAFE",
-            "color": "green",
-            "summary": "Conditions are safe for outdoor activity."
-        }
-    elif any(s is False for s in all_safe):
+    if any(s is False for s in all_safe):
         return {
             "verdict": "UNSAFE",
             "color": "red",
             "summary": "One or more conditions make it unsafe to go outside."
         }
-    else:
+    elif pollen.get("level") in {"High", "Very High"}:
         return {
             "verdict": "CAUTION",
             "color": "yellow",
-            "summary": "Exercise caution. Check individual alerts."
+            "summary": "Elevated pollen may affect outdoor activities for allergy sufferers."
         }
+    elif all(s is True for s in all_safe):
+        return {
+            "verdict": "SAFE",
+            "color": "green",
+            "summary": "Conditions are safe for outdoor activity."
+        }
+    return {
+        "verdict": "CAUTION",
+        "color": "yellow",
+        "summary": "Exercise caution. Check individual alerts."
+    }
+
+
+def evaluate_bis_is10500(params: dict) -> dict:
+    limits = {
+        "fecal_coliform": (None, 0),
+        "total_coliform": (None, 0),
+        "arsenic": (None, 0.01),
+        "fluoride": (None, 1.5),
+        "nitrate": (None, 45),
+        "ph": (6.5, 8.5),
+        "tds": (None, 2000),
+        "bod": (None, 5),
+        "conductivity": (None, 3000),
+    }
+    critical = {"fecal_coliform", "total_coliform", "arsenic", "fluoride", "nitrate", "ph", "tds"}
+    violations: list[str] = []
+    untested: list[str] = []
+
+    for name, (lower, upper) in limits.items():
+        try:
+            value = float(params.get(name))
+        except (TypeError, ValueError):
+            value = float("nan")
+
+        if isnan(value):
+            if name in critical:
+                untested.append(name)
+        elif value > upper or (lower is not None and value < lower):
+            violations.append(name)
+
+    status = "drinkable"
+    if violations:
+        status = "not_drinkable"
+    elif untested:
+        status = "unverified"
+
+    return {
+        "drinkable": status == "drinkable",
+        "status": status,
+        "violations": violations,
+        "untested_critical_params": untested,
+        "standard": "BIS IS 10500:2012",
+    }

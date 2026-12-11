@@ -55,3 +55,7 @@ lifecheckai/frontend/*.tsbuildinfo
 # -----------------------------
 lifecheck-sbt/**/target/
 
+
+lifecheckai/backend/data/raw/
+
+lifecheckai/backend/data/raw/

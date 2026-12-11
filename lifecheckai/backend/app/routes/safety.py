@@ -35,6 +35,7 @@ from lifecheckai.backend.app.services.weather_service import get_weather
 from lifecheckai.backend.app.utils.alerts import generate_alerts
 from lifecheckai.backend.app.utils.rules import (
     air_safety,
+    aqi_safety_score,
     overall_safety,
     pollen_safety,
     weather_safety,
@@ -260,10 +261,11 @@ def _build_snapshot(
     air_data: dict | None,
     pollen_data: dict | None,
 ) -> dict:
-    air_result = air_safety(air_data.get("aqi") if air_data else None)
+    aqi = (air_data or {}).get("aqi")
+    air_result = air_safety(aqi)
     weather_result = weather_safety(
         weather_data.get("temp") if weather_data else None,
-        weather_data.get("condition", "") if weather_data else "",
+        (weather_data or {}).get("condition") or "",
     )
     pollen_result = pollen_safety(pollen_data) or {}
     verdict = overall_safety(air_result, weather_result, pollen_result)
@@ -271,19 +273,20 @@ def _build_snapshot(
     water_summary = analyze_trend(get_state_data(city, coords.get("formatted_address")))
 
     air = Air(
-        aqi=air_data.get("aqi") if air_data else None,
-        status=(air_result.get("level") or air_data.get("category", "Unknown")) if air_data else "Unknown",
+        aqi=aqi,
+        status=air_result["level"],
         advice=air_result.get("advice"),
-        category=air_data.get("category") if air_data else None,
+        category=air_result["level"] if aqi is not None else None,
         dominant_pollutant=air_data.get("dominant_pollutant") if air_data else None,
     )
     weather = Weather(
         temp=weather_data.get("temp") if weather_data else None,
-        condition=weather_data.get("condition") if weather_data else "Unknown",
+        condition=(weather_data or {}).get("condition") or "Unknown",
         status=weather_result.get("level") or "Unknown",
         advice=weather_result.get("advice"),
         feels_like=weather_data.get("feels_like") if weather_data else None,
         humidity=weather_data.get("humidity") if weather_data else None,
+        uv_index=(weather_data or {}).get("uv_index"),
     )
     water = Water(**water_summary) if water_summary else None
 
@@ -305,6 +308,7 @@ def _build_snapshot(
             push_shared_alert(city, severity, str(alert.get("message", "Safety alert")))
 
     timestamp = datetime.now(timezone.utc).isoformat()
+    pollen = {"types": pollen_data, **pollen_result}
 
     response = SafetyResponse(
         city=city,
@@ -329,65 +333,70 @@ def _build_snapshot(
             for alert in alerts
         ],
         prediction=prediction,
-        pollen={
-            "types": pollen_data,
-            **pollen_result,
-        },
+        pollen=pollen,
+        **_snapshot_scores(alert_seed | {"pollen": pollen}),
     )
     payload = response.model_dump()
-    payload["composite_score"] = _compute_composite_score(payload)
     record_snapshot(city, payload)
     return payload
 
 
-def _compute_composite_score(snapshot: dict) -> int | None:
-    air = snapshot.get("air") if isinstance(snapshot.get("air"), dict) else {}
-    weather = snapshot.get("weather") if isinstance(snapshot.get("weather"), dict) else {}
-    water = snapshot.get("water") if isinstance(snapshot.get("water"), dict) else {}
-    pollen = snapshot.get("pollen") if isinstance(snapshot.get("pollen"), dict) else {}
-
-    scores = []
-    weights = []
+def _snapshot_scores(snapshot: dict) -> dict:
+    air = snapshot.get("air") or {}
+    weather = snapshot.get("weather") or {}
+    pollen = snapshot.get("pollen") or {}
+    scores: list[tuple[float, float]] = []
 
     aqi = air.get("aqi")
     if aqi is not None:
-        scores.append(max(0, min(100, 100 - int(aqi * 0.4))))
-        weights.append(0.6)
+        scores.append((aqi_safety_score(aqi), 0.6))
 
-    temp = weather.get("temp")
-    if temp is not None:
-        weather_score = 100
-        if temp >= 45: weather_score = 20
-        elif temp >= 40: weather_score = 50
-        elif temp <= 5: weather_score = 55
-        scores.append(weather_score)
-        weights.append(0.2)
+    weather_level = weather_safety(weather.get("temp"), weather.get("condition") or "")["level"]
+    weather_score = {
+        "Dangerous": 20, "High Risk": 35, "Extreme Heat": 20, "Heat Risk": 50,
+        "Freezing": 55, "Cold Risk": 55, "Normal": 100,
+    }.get(weather_level)
+    if weather_score is not None:
+        scores.append((weather_score, 0.2))
 
-    latest_tds = water.get("latest_tds") or water.get("avg_tds")
-    if latest_tds is not None:
-        water_score = 100
-        if latest_tds > 3000: water_score = 15
-        elif latest_tds > 2000: water_score = 35
-        elif latest_tds > 500: water_score = 70
-        scores.append(water_score)
-        weights.append(0.2)
-        
-    pollen_level = pollen.get("level")
-
-    # Flag incomplete data
     uv = weather.get("uv_index")
-    available_signals = sum(1 for x in [aqi, temp, pollen_level, uv] if x is not None and x != "")
-    snapshot["data_incomplete"] = available_signals < 2
+    if uv is not None:
+        scores.append((max(0, 100 - max(0, uv - 2) * 10), 0.1))
 
-    if not scores:
-        return None
-        
-    total_weight = sum(weights)
-    if total_weight == 0:
-        return None
-        
-    normalized = sum(s * (w / total_weight) for s, w in zip(scores, weights))
-    return round(normalized)
+    pollen_score = {"None": 100, "Low": 90, "Moderate": 70, "High": 40, "Very High": 20}.get(
+        pollen.get("level")
+    )
+    if pollen_score is not None:
+        scores.append((pollen_score, 0.1))
+
+    total_weight = sum(weight for _, weight in scores)
+    weighted_score = sum(score * weight for score, weight in scores)
+    outdoor_score = round(weighted_score / total_weight) if scores else 0
+    return {
+        "outdoor_score": float(outdoor_score),
+        "composite_score": outdoor_score,
+        "water_baseline_score": _water_baseline_score(snapshot.get("water") or {}),
+        "data_incomplete": len(scores) < 2,
+    }
+
+
+def _water_baseline_score(water: dict) -> float | None:
+    tds = water.get("latest_tds")
+    if tds is None:
+        tds = water.get("avg_tds")
+    if tds is None:
+        status = str(water.get("status") or "").strip().lower()
+        return {
+            "good": 100.0, "safe": 100.0, "moderate": 70.0,
+            "poor": 35.0, "unsafe": 35.0, "very poor": 15.0,
+        }.get(status)
+    if tds > 3000:
+        return 15.0
+    if tds > 2000:
+        return 35.0
+    if tds > 500:
+        return 70.0
+    return 100.0
 
 
 def _normalize_snapshot_payload(snapshot: dict, requested_city: str | None = None) -> dict:
@@ -404,7 +413,17 @@ def _normalize_snapshot_payload(snapshot: dict, requested_city: str | None = Non
         else:
             normalized["city"] = city_name.title()
 
-    if normalized.get("composite_score") is None:
-        normalized["composite_score"] = _compute_composite_score(normalized)
+    air = normalized.get("air") or {}
+    weather = normalized.get("weather") or {}
+    air_result = air_safety(air.get("aqi"))
+    weather_result = weather_safety(weather.get("temp"), weather.get("condition") or "")
+    normalized["air"] = {
+        **air,
+        "status": air_result["level"],
+        "category": air_result["level"] if air.get("aqi") is not None else None,
+        "advice": air_result["advice"],
+    }
+    normalized["overall"] = overall_safety(air_result, weather_result, normalized.get("pollen") or {})
+    normalized.update(_snapshot_scores(normalized))
 
     return normalized

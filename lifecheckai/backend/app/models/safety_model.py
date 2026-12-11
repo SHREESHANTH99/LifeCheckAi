@@ -28,6 +28,7 @@ class Weather(BaseModel):
     advice: str | None = None
     feels_like: float | None = None
     humidity: float | None = None
+    uv_index: float | None = None
 
 
 class Water(BaseModel):
@@ -57,7 +58,9 @@ class SafetyResponse(BaseModel):
     coordinates: dict[str, float] | None = None
     geocoding: dict[str, Any] | None = None
     overall: Overall
-    composite_score: int | None = None
+    outdoor_score: float
+    water_baseline_score: float | None = None
+    composite_score: int
     air: Air
     weather: Weather
     water: Water | None = None
