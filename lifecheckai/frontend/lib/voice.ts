@@ -21,9 +21,11 @@ export interface AudioAnalyzerState {
 interface BriefingData {
   city: string;
   overall?: { verdict?: string; summary?: string };
-  air_quality?: { aqi?: number; level?: string; advice?: string };
+  air_quality?: { aqi?: number | null; level?: string; advice?: string; aqi_basis?: string | null };
   weather?: { temp_celsius?: number; condition?: string; advice?: string };
   pollen?: { level?: string; advice?: string };
+  cache_hit?: boolean;
+  missing_signals?: string[];
 }
 
 let currentAudio: HTMLAudioElement | null = null;
@@ -162,14 +164,19 @@ export async function speakSafetyBriefing(
   data: BriefingData,
   options: SpeakOptions = {}
 ): Promise<void> {
+  const air = data.air_quality;
+  const weather = data.weather;
+  const basis = air?.aqi_basis === "ind_cpcb" ? "CPCB National AQI"
+    : air?.aqi_basis === "particulate_estimate" ? "Particulate-based AQI estimate" : "Reported AQI";
   const text = [
     `Good ${getDayPart()}. This is your LifeCheck safety briefing for ${data.city}.`,
-    `Current conditions are ${(data.overall?.verdict || "unknown").toLowerCase()}. ${data.overall?.summary || "Stay aware of local conditions."}`,
-    `Air quality: The Air Quality Index is ${data.air_quality?.aqi ?? "not available"}, rated ${data.air_quality?.level || "unknown"}. ${data.air_quality?.advice || ""}`,
-    `Weather: Temperature is ${data.weather?.temp_celsius ?? "not available"} degrees Celsius with ${data.weather?.condition || "current weather"}. ${data.weather?.advice || ""}`,
-    `Pollen: ${data.pollen?.level || "Unknown"} pollen levels detected. ${data.pollen?.advice || ""}`,
-    "Stay safe and check LifeCheck AI for updates.",
-  ].join(" ");
+    data.cache_hit ? "This is a cached snapshot." : "",
+    data.overall?.summary || "Outdoor assessment unavailable.",
+    air?.aqi == null ? "Air quality is unavailable." : `${basis}: ${air.aqi}. ${air.level || ""}. ${air.advice || ""}`,
+    weather?.temp_celsius == null ? "Temperature is unavailable." : `Temperature is ${weather.temp_celsius} degrees Celsius. ${weather.advice || ""}`,
+    data.pollen?.advice || "Pollen forecast unavailable.",
+    data.missing_signals?.length ? `Missing readings: ${data.missing_signals.join(", ")}.` : "",
+  ].filter(Boolean).join(" ");
   await speakText(text, options);
 }
 

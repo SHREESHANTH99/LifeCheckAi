@@ -125,8 +125,24 @@ def weather_safety(temp: float | None, condition: str = "") -> dict:
 # ─────────────────────────────────────────
 
 def pollen_safety(pollen_data: dict | None) -> dict:
-    if not pollen_data:
-        return {"level": "Unknown", "advice": "Pollen data unavailable"}
+    available = {}
+    missing = []
+    for pollen_type, report in (pollen_data or {}).items():
+        value = report.get("level") if isinstance(report, dict) else None
+        if isinstance(value, (int, float)) and 0 <= value <= 5:
+            available[pollen_type] = value
+        else:
+            missing.append(pollen_type)
+    if not available:
+        return {"level": "Unknown", "advice": "Pollen levels were not reported.", "missing_types": missing}
+
+    worst_type = max(available, key=available.__getitem__)
+    value = available[worst_type]
+    level = "None" if value == 0 else "Low" if value <= 2 else "Moderate" if value <= 3 else "High" if value <= 4 else "Very High"
+    advice = "Reported pollen types are at zero." if value == 0 else f"{level} {worst_type} pollen in the provider forecast."
+    if missing:
+        advice += " Some pollen types were not reported."
+    return {"level": level, "advice": advice, "missing_types": missing}
 
     # Find highest pollen level
     max_level = 0
@@ -163,6 +179,9 @@ def overall_safety(air: dict, weather: dict, pollen: dict) -> dict:
         weather.get("safe")
     ]
 
+    if all(value is None for value in all_safe) and pollen.get("level") in {None, "Unknown"}:
+        return {"verdict": "UNKNOWN", "color": "yellow", "summary": "Outdoor readings are unavailable."}
+
     if any(s is False for s in all_safe):
         return {
             "verdict": "UNSAFE",
@@ -179,7 +198,7 @@ def overall_safety(air: dict, weather: dict, pollen: dict) -> dict:
         return {
             "verdict": "SAFE",
             "color": "green",
-            "summary": "Conditions are safe for outdoor activity."
+            "summary": "Available air and weather readings show no elevated outdoor risk."
         }
     return {
         "verdict": "CAUTION",

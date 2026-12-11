@@ -81,13 +81,6 @@ def get_city_safety_snapshot(city: str, allow_partial: bool = False, refresh: bo
     air_data = get_air_quality(lat, lon)
     pollen_data = get_pollen(lat, lon)
 
-    if not allow_partial:
-        if not weather_data:
-            raise HTTPException(status_code=502, detail="Weather data unavailable")
-
-        if not air_data:
-            raise HTTPException(status_code=502, detail="Air quality data unavailable")
-
     result = _build_snapshot(
         city=coords["city"],
         coords=coords,
@@ -126,11 +119,6 @@ def check_safety_by_coordinates(
     weather_data = get_weather(lat, lon)
     air_data = get_air_quality(lat, lon)
     pollen_data = get_pollen(lat, lon)
-
-    if not weather_data:
-        raise HTTPException(status_code=502, detail="Weather data unavailable")
-    if not air_data:
-        raise HTTPException(status_code=502, detail="Air quality data unavailable")
 
     coords = {
         "lat": lat,
@@ -270,6 +258,10 @@ def _build_snapshot(
         advice=air_result.get("advice"),
         category=air_result["level"] if aqi is not None else None,
         dominant_pollutant=air_data.get("dominant_pollutant") if air_data else None,
+        **{key: air_data[key] for key in (
+            "source", "aqi_basis", "observed_at", "model_valid_at", "fetched_at",
+            "station_name", "station_distance_km", "pollutants",
+        ) if air_data and key in air_data},
     )
     weather = Weather(
         temp=weather_data.get("temp") if weather_data else None,
@@ -279,6 +271,9 @@ def _build_snapshot(
         feels_like=weather_data.get("feels_like") if weather_data else None,
         humidity=weather_data.get("humidity") if weather_data else None,
         uv_index=(weather_data or {}).get("uv_index"),
+        **{key: weather_data[key] for key in (
+            "source", "observed_at", "model_valid_at", "fetched_at", "wind_speed",
+        ) if weather_data and key in weather_data},
     )
     water = Water(**water_summary) if water_summary else None
 
@@ -295,7 +290,7 @@ def _build_snapshot(
     record_alerts(city, alerts)
 
     timestamp = datetime.now(timezone.utc).isoformat()
-    pollen = {"types": pollen_data, **pollen_result}
+    pollen = {"types": pollen_data, **pollen_result, "source": "google" if pollen_data else None}
 
     response = SafetyResponse(
         city=city,
@@ -305,6 +300,7 @@ def _build_snapshot(
             "lon": coords["lon"],
         },
         geocoding=coords.get("geocoding"),
+        assembled_at=timestamp,
         overall=Overall(**verdict),
         air=air,
         weather=weather,
@@ -324,9 +320,6 @@ def _build_snapshot(
         **_snapshot_scores(alert_seed | {"pollen": pollen}),
     )
     payload = response.model_dump()
-    for key, readings in (("air", air_data), ("weather", weather_data)):
-        if readings and readings.get("source"):
-            payload[key]["source"] = readings["source"]
     record_snapshot(city, payload)
     return payload
 
@@ -361,12 +354,18 @@ def _snapshot_scores(snapshot: dict) -> dict:
 
     total_weight = sum(weight for _, weight in scores)
     weighted_score = sum(score * weight for score, weight in scores)
-    outdoor_score = round(weighted_score / total_weight) if scores else 0
+    outdoor_score = round(weighted_score / total_weight) if scores else None
+    missing = [
+        signal for signal, value in {
+            "air quality": aqi, "temperature": weather.get("temp"), "UV": uv, "pollen": pollen_score,
+        }.items() if value is None
+    ]
     return {
-        "outdoor_score": float(outdoor_score),
+        "outdoor_score": outdoor_score,
         "composite_score": outdoor_score,
         "water_baseline_score": _water_baseline_score(snapshot.get("water") or {}),
-        "data_incomplete": len(scores) < 2,
+        "data_incomplete": bool(missing or pollen.get("missing_types")),
+        "missing_signals": missing,
     }
 
 

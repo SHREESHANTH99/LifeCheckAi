@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import requests
 
 from lifecheckai.backend.app.config import GOOGLE_API_KEY
@@ -39,6 +41,8 @@ def _google_weather(lat: float, lon: float) -> dict | None:
             "uv_index": data.get("uvIndex"),
             "is_daytime": data.get("isDaytime", True),
             "source": "google",
+            "observed_at": data.get("currentTime"),
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
         }
 
     except (requests.RequestException, ValueError, TypeError, AttributeError):

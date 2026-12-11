@@ -31,6 +31,8 @@ You are LifeCheck AI, an expert environmental safety assistant.
 RULES:
 - Use ONLY provided data
 - No assumptions
+- Identify the AQI basis and distinguish observation time, model valid time, and fetch time.
+- Identify unavailable readings and do not present partial evidence as an assurance.
 - Be practical, precise, and non-repetitive
 - Adapt response style to user intent
 - Do NOT reuse identical phrasing across different question types
@@ -166,8 +168,11 @@ def build_fallback_sections(
     if air.get("aqi") is None:
         air_text = "Live air-quality data was unavailable, so pollution risk could not be confirmed."
     else:
+        basis = {"ind_cpcb": "CPCB National AQI", "particulate_estimate": "Particulate-based AQI estimate"}.get(
+            air.get("aqi_basis"), "Reported AQI"
+        )
         air_text = (
-            f"AQI is {air['aqi']} and the air status is {air.get('status', 'Unknown')}."
+            f"{basis} is {air['aqi']} ({air.get('status', 'Unknown')})."
             f" {air.get('advice', '').strip()}".strip()
         )
 

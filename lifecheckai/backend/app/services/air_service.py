@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import requests
 
 from lifecheckai.backend.app.config import GOOGLE_API_KEY
@@ -36,6 +38,9 @@ def _google_air_quality(lat: float, lon: float) -> dict | None:
                 if pollutant.get("code")
             },
             "source": "google",
+            "aqi_basis": "ind_cpcb",
+            "observed_at": data.get("dateTime"),
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
         }
     except (requests.RequestException, ValueError, TypeError, AttributeError):
         return None

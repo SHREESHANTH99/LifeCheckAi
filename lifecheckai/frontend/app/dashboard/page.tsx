@@ -47,30 +47,6 @@ function normalizeCityName(value: string): string {
   return value.trim().replace(/\s+/g, " ");
 }
 
-function calculateUniversalSafetyScore(
-  aqi: number | null | undefined,
-  temp: number | null | undefined,
-  pollenLevel: string | undefined
-): number | null {
-  if (aqi == null && temp == null) return null;
-  const safeAqi = aqi ?? 100;
-  const safeTemp = temp ?? 28;
-  const pLevel = (pollenLevel || "").toLowerCase();
-  const pollenPenalty = pLevel === "high" ? 15 : pLevel === "moderate" ? 8 : 0;
-  const baseScore = 100 - safeAqi / 5;
-  const heatPenalty = safeTemp > 40 ? 20 : safeTemp > 35 ? 10 : 0;
-  return Math.max(0, Math.min(100, Math.round(baseScore - heatPenalty - pollenPenalty)));
-}
-
-function getStatusColor(verdict: string | undefined): "safe" | "caution" | "unsafe" | "unknown" {
-  if (!verdict) return "unknown";
-  const v = verdict.toUpperCase();
-  if (v === "SAFE") return "safe";
-  if (v === "CAUTION") return "caution";
-  if (v === "UNSAFE") return "unsafe";
-  return "unknown";
-}
-
 const containerVariants = {
   hidden: { opacity: 0 },
   visible: { opacity: 1, transition: { staggerChildren: 0.08 } },
@@ -197,9 +173,8 @@ function DashboardPageContent() {
       if (sortMode === "name") return a.city.localeCompare(b.city);
       if (sortMode === "aqi") return (b.aqi ?? -1) - (a.aqi ?? -1);
       // "risk": lowest safety score first
-      const scoreA = calculateUniversalSafetyScore(a.aqi, a.temp, a.pollenLevel) ?? 100;
-      const scoreB = calculateUniversalSafetyScore(b.aqi, b.temp, b.pollenLevel) ?? 100;
-      return scoreA - scoreB;
+      const riskRank = { UNSAFE: 0, CAUTION: 1, SAFE: 2, UNKNOWN: 3 };
+      return riskRank[a.verdict] - riskRank[b.verdict];
     });
   }, [monitoredCities, monitoredData, sortMode]);
 
@@ -238,11 +213,6 @@ function DashboardPageContent() {
     document.title = `${data.city} Safety Report — ${profileConfig.label} Profile`;
   }, [data, profileConfig.label]);
 
-  const overallStatus = getStatusColor(data?.overall?.verdict);
-  const safetyScore = useMemo(() => {
-    if (!data) return 0;
-    return calculateUniversalSafetyScore(data.air_quality?.aqi, data.weather?.temp_celsius, data.pollen?.level) ?? 0;
-  }, [data]);
   const personalRisk = useMemo(() => (!data ? null : calculatePersonalizedRisk(data, profileConfig)), [data, profileConfig]);
 
   // ── Error state ──────────────────────────────────────────────────────────
@@ -322,7 +292,7 @@ function DashboardPageContent() {
           </motion.div>
 
           {/* Verdict hero */}
-          <SafetyHero data={data} safetyScore={safetyScore} overallStatus={overallStatus} variants={itemVariants} />
+          <SafetyHero data={data} variants={itemVariants} />
 
           {/* AQI / Temp / Pollen / UV rail */}
           <MetricRail data={data} variants={itemVariants} />

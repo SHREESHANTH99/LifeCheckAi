@@ -80,8 +80,12 @@ def get_openaq_air(lat: float, lon: float) -> dict | None:
 
                 result = particulate_air_quality({name: reading[1] for name, reading in readings.items()}, "openaq_v3")
                 if result is not None:
+                    dominant = result["dominant_pollutant"]
+                    primary = "pm2_5" if dominant == "pm25" else dominant
                     return {
                         **result,
+                        "observed_at": readings[primary][0].isoformat(),
+                        "fetched_at": datetime.now(timezone.utc).isoformat(),
                         "station_name": station.get("name") or f"Station {station['id']}",
                         "station_distance_km": round(distance, 2),
                     }

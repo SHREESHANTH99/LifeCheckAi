@@ -18,7 +18,7 @@ export interface LiveCitiesResponse {
   count: number;
   cities: Array<{
     city: string;
-    data: any;
+    data: unknown;
     age_seconds: number;
   }>;
 }

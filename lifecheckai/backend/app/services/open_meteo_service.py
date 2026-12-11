@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from math import isfinite
 from math import cos, pi, sin
@@ -94,6 +94,7 @@ def _fetch(url: str, lat: float, lon: float, _cache_interval: int) -> dict:
     payload = response.json()
     if not isinstance(payload, dict) or not payload.get("hourly", {}).get("time"):
         raise ValueError("Missing Open-Meteo hourly data")
+    payload["_fetched_at"] = datetime.now(timezone.utc).isoformat()
     return payload
 
 
@@ -115,6 +116,18 @@ def _hourly_rows(payload: dict, fields: tuple[str, ...]) -> dict[str, dict]:
     }
 
 
+def _model_timestamp(payload: dict, current: dict) -> str | None:
+    value = current.get("time")
+    offset = payload.get("utc_offset_seconds")
+    if not isinstance(value, str) or not isinstance(offset, int):
+        return None
+    try:
+        local = datetime.fromisoformat(value)
+        return (local if local.tzinfo else local.replace(tzinfo=timezone(timedelta(seconds=offset)))).isoformat()
+    except ValueError:
+        return None
+
+
 def get_open_meteo_weather(lat: float, lon: float) -> dict | None:
     payload = _load(WEATHER_URL, lat, lon)
     current = (payload or {}).get("current") or {}
@@ -133,13 +146,18 @@ def get_open_meteo_weather(lat: float, lon: float) -> dict | None:
         "uv_index": current.get("uv_index"),
         "is_daytime": bool(current.get("is_day", 1)),
         "source": "open_meteo",
+        "model_valid_at": _model_timestamp(payload, current),
+        "fetched_at": payload.get("_fetched_at"),
     }
 
 
 def get_open_meteo_air(lat: float, lon: float) -> dict | None:
     payload = _load(AIR_URL, lat, lon)
     current = (payload or {}).get("current") or {}
-    return particulate_air_quality({field: current.get(field) for field in AIR_FIELDS}, "open_meteo")
+    estimated = particulate_air_quality({field: current.get(field) for field in AIR_FIELDS}, "open_meteo")
+    if estimated is None:
+        return None
+    return {**estimated, "model_valid_at": _model_timestamp(payload, current), "fetched_at": payload.get("_fetched_at")}
 
 
 def _forecast_risk(aqi: int, heat: float, uv: float, condition: str) -> tuple[float, str, str]:
@@ -277,6 +295,7 @@ def get_forecast(lat: float, lon: float, profile: str = "general") -> dict | Non
         "bias_corrected": bool(corrected_pm25),
         "model_mae_improvement_pct": improvement if corrected_pm25 else None,
         "timezone": weather["timezone"],
+        "fetched_at": weather.get("_fetched_at"),
         "profile": profile,
         "hours": hours,
         "safe_activity_window": select_safe_activity_window(hours, now),
