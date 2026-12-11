@@ -15,13 +15,11 @@ from lifecheckai.backend.app.models.safety_model import (
     Weather,
 )
 from lifecheckai.backend.app.services.air_service import get_air_quality
-from lifecheckai.backend.app.services.db_service import (
+from lifecheckai.backend.app.services.redis_service import (
     get_all_cities,
     get_city_data,
-    push_shared_alert,
     save_city_data,
 )
-import time
 from lifecheckai.backend.app.services.firms_service import get_nearby_fires
 from lifecheckai.backend.app.services.maps_service import get_coordinates
 from lifecheckai.backend.app.services.maps_service import get_place_from_coordinates
@@ -57,34 +55,16 @@ def _predict_aqi(history: list[int | float]) -> str:
     return "Stable"
 
 
-def _robust_save(city_key: str, data: dict) -> bool:
-    if save_city_data(city_key, data):
-        return True
-    
-    print(f"[WARNING] SpaceTimeDB save failed for {city_key}. Retrying...")
-    time.sleep(0.5)
-    
-    if save_city_data(city_key, data):
-        return True
-        
-    print(f"[ERROR] SpaceTimeDB save completely failed for {city_key}")
-    return False
-
-
-def get_city_safety_snapshot(city: str, allow_partial: bool = False) -> dict:
+def get_city_safety_snapshot(city: str, allow_partial: bool = False, refresh: bool = False) -> dict:
     city_key = city.strip().lower()
 
-    cached = get_city_data(city_key)
+    cached = None if refresh else get_city_data(city_key)
     if cached and _is_v2_snapshot(cached):
         normalized_cached = _normalize_snapshot_payload(cached, city)
-        sync_degraded = False
-        if normalized_cached != cached:
-            if not _robust_save(city_key, normalized_cached):
-                sync_degraded = True
         return {
             "source": "realtime_cache",
             "cache_hit": True,
-            "realtime_sync": "degraded" if sync_degraded else "ok",
+            "realtime_sync": "ok",
             **normalized_cached,
         }
 
@@ -114,15 +94,13 @@ def get_city_safety_snapshot(city: str, allow_partial: bool = False) -> dict:
         pollen_data=pollen_data,
     )
 
-    sync_degraded = False
-    if air_data and weather_data:
-        if not _robust_save(city_key, result):
-            sync_degraded = True
+    if air_data or weather_data:
+        save_city_data(city_key, result)
 
     return {
         "source": "live",
         "cache_hit": False,
-        "realtime_sync": "degraded" if sync_degraded else "ok",
+        "realtime_sync": "ok",
         **result,
     }
 
@@ -249,8 +227,6 @@ def _load_live_cities() -> list[dict]:
 
             city_name = str(row.get("city") or snapshot.get("city") or "").strip()
             normalized_snapshot = _normalize_snapshot_payload(snapshot, city_name)
-            if normalized_snapshot != snapshot and city_name:
-                _robust_save(city_name.lower(), normalized_snapshot)
 
             normalized.append(
                 {
@@ -326,11 +302,6 @@ def _build_snapshot(
     alerts = generate_alerts(alert_seed)
     record_alerts(city, alerts)
 
-    for alert in alerts:
-        severity = str(alert.get("level", "info")).lower()
-        if severity in {"critical", "high"}:
-            push_shared_alert(city, severity, str(alert.get("message", "Safety alert")))
-
     timestamp = datetime.now(timezone.utc).isoformat()
     pollen = {"types": pollen_data, **pollen_result}
 
@@ -361,6 +332,9 @@ def _build_snapshot(
         **_snapshot_scores(alert_seed | {"pollen": pollen}),
     )
     payload = response.model_dump()
+    for key, readings in (("air", air_data), ("weather", weather_data)):
+        if readings and readings.get("source"):
+            payload[key]["source"] = readings["source"]
     record_snapshot(city, payload)
     return payload
 

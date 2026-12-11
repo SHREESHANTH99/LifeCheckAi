@@ -4,7 +4,7 @@ import { useState, useMemo, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useSafety } from "@/app/context/SafetyContext";
 import { useSafetyData } from "@/app/hooks/useSafetyData";
-import { useSharedCityState } from "@/hooks/useSharedCityState";
+import { useCityRealtime } from "@/hooks/useCityRealtime";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Card } from "@/components/ui/Card";
 import { SkeletonBase } from "@/components/ui/SkeletonBase";
@@ -173,7 +173,7 @@ const itemVariants = {
 export default function AlertsPage() {
   const { state } = useSafety();
   const { search, loading } = useSafetyData();
-  const { watcherCount, sharedAlerts } = useSharedCityState(state.safetyData?.city);
+  const { watcherCount, sharedAlerts } = useCityRealtime(state.safetyData?.city, state.safetyData?.coordinates);
   const [activeFilter, setActiveFilter] = useState("all");
   const [selectedAlert, setSelectedAlert] = useState<TimelineAlert | null>(null);
   const [officialAlerts, setOfficialAlerts] = useState<TimelineAlert[]>([]);

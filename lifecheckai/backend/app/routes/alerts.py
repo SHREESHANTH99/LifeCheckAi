@@ -2,7 +2,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from lifecheckai.backend.app.models.safety_model import AlertItem
-from lifecheckai.backend.app.services.db_service import get_all_cities
+from lifecheckai.backend.app.services.redis_service import get_all_cities
 from lifecheckai.backend.app.services.runtime_state import get_alert_history
 from lifecheckai.backend.app.services.sachet_service import get_sachet_alerts
 

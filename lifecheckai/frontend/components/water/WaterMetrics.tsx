@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import type { z } from 'zod';
-import type { WaterPredictionSchema } from '@/lib/api/schemas/water';
+import type { WaterPrediction } from '@/types/water';
 import { Droplets, AlertCircle, TrendingUp } from 'lucide-react';
 
 interface Metric {
@@ -17,7 +16,7 @@ interface WaterMetricsProps {
   metrics: Metric[];
   isLoading?: boolean;
   onMetricClick?: (metricId: string) => void;
-  prediction?: z.output<typeof WaterPredictionSchema> | null;
+  prediction?: WaterPrediction | null;
 }
 
 export function WaterRiskSummary({ prediction }: Pick<WaterMetricsProps, 'prediction'>) {

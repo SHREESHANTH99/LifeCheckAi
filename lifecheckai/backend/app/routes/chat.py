@@ -22,6 +22,7 @@ from lifecheckai.backend.app.services.gemini_service import (
 from lifecheckai.backend.app.services.water_service import resolve_state_name
 from lifecheckai.backend.app.services.open_meteo_service import get_forecast
 from lifecheckai.backend.app.services.sachet_service import get_sachet_alerts
+from lifecheckai.backend.app.services.redis_service import record_provider
 from lifecheckai.backend.app.utils.confidence import compute_confidence
 from lifecheckai.backend.app.utils.intent import detect_intent
 from lifecheckai.backend.app.utils.parser import extract_location, match_location
@@ -136,6 +137,7 @@ async def ask(
     ai_response, ai_provider = await generate_response_async(prompt)
     ai_sections = normalize_sections(ai_response)
     used_ai = ai_sections is not None
+    record_provider(ai_provider if used_ai and ai_provider else "fallback")
     sections = ai_sections or build_fallback_sections(normalized, query, intent, profile)
     source_payload = _source_payload(normalized)
     if not used_ai:
@@ -268,6 +270,8 @@ def _stream_chat_response(payload: ChatStreamRequest) -> StreamingResponse:
                     )
 
             cards = _determine_cards_from_response(text, query)
+            if not critical:
+                record_provider(provider)
             suggestions = _generate_suggestions(query, intent, city)
             yield _event_stream(
                 "metadata",

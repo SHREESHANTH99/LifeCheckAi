@@ -1,6 +1,3 @@
-const SPACETIME_HOST = process.env.NEXT_PUBLIC_SPACETIMEDB_HOST;
-const SPACETIME_DB = process.env.NEXT_PUBLIC_SPACETIMEDB_DB_NAME;
-
 export function getSessionId(): string {
   if (typeof window === "undefined") return "server";
   let id = sessionStorage.getItem("lifecheck_session");
@@ -42,13 +39,13 @@ export interface ActivityEvent {
   timestamp: number;
 }
 
-const BASE = "http://127.0.0.1:8000";
+const BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000";
 
 export async function broadcastPresence(presence: UserPresence): Promise<void> {
   await fetch(`${BASE}/realtime/presence`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...presence, host: SPACETIME_HOST, db: SPACETIME_DB }),
+    body: JSON.stringify(presence),
   }).catch(() => {});
 }
 

@@ -3,6 +3,7 @@ import base64
 import io
 import logging
 import re
+from time import monotonic
 import wave
 
 import httpx
@@ -12,10 +13,10 @@ from fastapi.responses import Response
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
-from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
 from lifecheckai.backend.app.config import (
+    AUTO_TRAIN_ON_STARTUP,
     ELEVENLABS_API_KEY,
     ELEVENLABS_VOICE_ID,
     ENABLE_SCHEDULER,
@@ -29,7 +30,10 @@ from lifecheckai.backend.app.routes import realtime
 from lifecheckai.backend.app.routes import safety
 from lifecheckai.backend.app.routes import water
 from lifecheckai.backend.app.services.scheduler import scheduler
-from lifecheckai.backend.app.services.ml_service import warm_up_model
+from lifecheckai.backend.app.services.ml_service import get_metrics, train_model, warm_up_model
+from lifecheckai.backend.app.services.open_meteo_service import load_aqi_bias_model
+from lifecheckai.backend.app.services.redis_service import state_metrics
+from lifecheckai.backend.app.services.water_service import STATIONS_PATH, _load_station_coordinates
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +43,8 @@ app = FastAPI(
     version="1.0.0"
 )
 
-limiter = Limiter(key_func=get_remote_address)
+limiter = realtime.limiter
+started_at = monotonic()
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -184,11 +189,32 @@ def health():
     }
 
 
+@app.get("/api/health/metrics")
+def health_metrics():
+    water_metrics = get_metrics()
+    return {
+        "uptime_seconds": int(monotonic() - started_at),
+        "water_model_version": water_metrics.get("model_version"),
+        "water_temporal_roc_auc": (water_metrics.get("temporal_metrics") or {}).get("roc_auc"),
+        "aqi_bias_model_loaded": bool(load_aqi_bias_model()),
+        **state_metrics(),
+    }
+
+
+def _warm_assets():
+    if AUTO_TRAIN_ON_STARTUP:
+        train_model()
+    warm_up_model()
+    load_aqi_bias_model()
+    try:
+        _load_station_coordinates(STATIONS_PATH.stat().st_mtime_ns)
+    except (OSError, ValueError):
+        logger.warning("Prebuilt station coordinates unavailable.")
+
+
 @app.on_event("startup")
 async def start_scheduler():
-    # Warm up ML model eagerly so first user doesn't wait
-    import asyncio
-    await asyncio.to_thread(warm_up_model)
+    await asyncio.to_thread(_warm_assets)
 
     if ENABLE_SCHEDULER:
         asyncio.create_task(scheduler())

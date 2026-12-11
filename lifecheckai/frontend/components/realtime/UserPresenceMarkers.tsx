@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { UserPresence } from "@/lib/spacetime";
+import type { UserPresence } from "@/lib/realtime-api";
 
 interface MarkerLike {
   setMap: (map: unknown | null) => void;

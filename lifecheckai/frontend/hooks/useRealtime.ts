@@ -12,7 +12,7 @@ import {
   submitCrowdReport,
   getSessionId,
   getAvatar,
-} from "@/lib/spacetime";
+} from "@/lib/realtime-api";
 
 interface UseRealtimeOptions {
   city?: string;

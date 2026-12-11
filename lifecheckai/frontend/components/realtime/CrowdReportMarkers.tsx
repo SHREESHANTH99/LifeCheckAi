@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { CrowdReport } from "@/lib/spacetime";
+import type { CrowdReport } from "@/lib/realtime-api";
 
 interface MarkerLike {
   setMap: (map: unknown | null) => void;

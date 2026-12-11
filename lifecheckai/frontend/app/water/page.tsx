@@ -53,6 +53,7 @@ import type {
   WaterStation,
   WaterTrends,
 } from "@/types/water";
+import { WaterRiskSummary } from "@/components/water/WaterMetrics";
 
 const DEFAULT_PARAMETER = "tds";
 
@@ -755,6 +756,7 @@ export default function WaterPage() {
           </div>
         )}
 
+        <WaterRiskSummary prediction={prediction} />
         {prediction ? (
           <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
             <SectionCard

@@ -23,7 +23,7 @@ import { calculatePersonalizedRisk } from "@/lib/profileRisk";
 import { SafetyTimeline } from "@/components/forecast/SafetyTimeline";
 import { VoiceBriefingButton } from "@/components/voice/VoiceBriefingButton";
 import { VoiceSettingsPanel } from "@/components/voice/VoiceSettingsPanel";
-import { useSharedCityState } from "@/hooks/useSharedCityState";
+import { useCityRealtime } from "@/hooks/useCityRealtime";
 import { useProactiveVoiceAlerts } from "@/hooks/useProactiveVoiceAlerts";
 import { Wind, AlertTriangle } from "lucide-react";
 import { Dialog, DialogFooter, DialogClose } from "@/components/ui/Dialog";
@@ -80,7 +80,7 @@ const itemVariants = {
 function DashboardPageContent() {
   const { data, loading, error, city, search, refresh, lastUpdated, locateMe } = useSafetyData();
   const searchParams = useSearchParams();
-  const { watcherCount } = useSharedCityState(data?.city || city);
+  const { watcherCount } = useCityRealtime(data?.city || city, data?.coordinates);
   const [monitoredCities, setMonitoredCities] = useState<string[]>([]);
   const [monitoredData, setMonitoredData] = useState<Record<string, MonitoredCitySnapshot>>({});
   const [selectedProfile, setSelectedProfile] = useState<HealthProfile>("general");

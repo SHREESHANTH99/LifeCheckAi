@@ -103,7 +103,7 @@ export const WaterModelMetricsSchema = z.object({
   recall: z.number(),
   f1_score: z.number(),
   roc_auc: z.number(),
-  oob_score: z.number().nullable().transform(value => value ?? Number.NaN),
+  oob_score: z.number().nullable(),
   pr_auc: z.number().nullable().optional(),
   group_cv_roc_auc: z.number().nullable().optional(),
   confusion_matrix: z.array(z.array(z.number())),
