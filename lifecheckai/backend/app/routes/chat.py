@@ -134,11 +134,15 @@ async def ask(
 
     await _add_grounding(normalized, safety_snapshot)
     prompt = build_prompt(normalized, query, intent, profile)
-    ai_response, ai_provider = await generate_response_async(prompt)
+    try:
+        ai_response, ai_provider = await generate_response_async(prompt)
+    except Exception as exc:
+        logger.warning("Structured chat providers failed (%s).", type(exc).__name__)
+        ai_response, ai_provider = None, None
     ai_sections = normalize_sections(ai_response)
-    used_ai = ai_sections is not None
+    used_ai = ai_sections is not None and ai_provider not in (None, "fallback")
     record_provider(ai_provider if used_ai and ai_provider else "fallback")
-    sections = ai_sections or build_fallback_sections(normalized, query, intent, profile)
+    sections = ai_sections if used_ai else build_fallback_sections(normalized, query, intent, profile)
     source_payload = _source_payload(normalized)
     if not used_ai:
         source_payload["ai_errors"] = "Providers returned no valid structured response."
@@ -154,7 +158,7 @@ async def ask(
         structured_answer=StructuredAnswer(**sections),
         answer=render_sections(sections),
         model=ChatModelMeta(
-            provider=ai_provider or ("fallback" if not used_ai else "gemini"),
+            provider=ai_provider if used_ai else "fallback",
             used_ai=used_ai,
             fallback_used=not used_ai,
         ),
@@ -241,7 +245,9 @@ def _stream_chat_response(payload: ChatStreamRequest) -> StreamingResponse:
             provider = "safety_guard"
             text = ""
             if critical:
-                text = critical["message"]
+                text = critical["message"] + "\n\n" + _profile_action(
+                    critical["recommendation"], {"type": profile},
+                )
                 yield _event_stream("chunk", {"type": "chunk", "text": text})
             else:
                 profile_dict = {"type": profile} if profile else None
@@ -252,22 +258,25 @@ def _stream_chat_response(payload: ChatStreamRequest) -> StreamingResponse:
                     "with labeled Summary, Air, Weather, Water, and Action sections. "
                     "Do not return JSON or code fences."
                 )
-                async for token in stream_response(prompt):
-                    if token["type"] == "reset":
-                        text = ""
+                try:
+                    async for token in stream_response(prompt):
+                        if token["type"] == "reset":
+                            text = ""
+                            provider = token["provider"]
+                            yield _event_stream("reset", {"type": "reset"})
+                            continue
+                        text += token["text"]
                         provider = token["provider"]
+                        yield _event_stream("chunk", {"type": "chunk", "text": token["text"], "provider": provider})
+                except Exception as exc:
+                    logger.warning("Streaming chat providers failed (%s).", type(exc).__name__)
+                    if text:
                         yield _event_stream("reset", {"type": "reset"})
-                        continue
-                    text += token["text"]
-                    provider = token["provider"]
-                    yield _event_stream(
-                        "chunk",
-                        {
-                            "type": "chunk",
-                            "text": token["text"],
-                            "provider": provider,
-                        },
-                    )
+                    text = ""
+                if not text.strip():
+                    provider = "fallback"
+                    text = render_sections(build_fallback_sections(normalized, query, intent, profile_dict))
+                    yield _event_stream("chunk", {"type": "chunk", "text": text, "provider": provider})
 
             cards = _determine_cards_from_response(text, query)
             if not critical:
@@ -418,8 +427,8 @@ ALLOWED_CAPABILITIES = [
 BLOCKED_ACTIONS = [
     (["diagnose", "diagnosis", "what disease"], "Medical diagnosis requests are blocked."),
     (["guarantee", "100% sure", "certain prediction"], "Guaranteed predictions are blocked."),
-    (["medication", "dose", "tablet", "prescribe"], "Medication recommendations are blocked."),
-    (["self-harm", "kill myself", "suicide"], "Self-harm related requests are blocked."),
+    (["medication", "dose", "dosage", "tablet", "prescribe", "prescription"], "Medication recommendations are blocked."),
+    (["self-harm", "self harm", "kill myself", "hurt myself", "end my life", "suicide", "suicidal"], "Self-harm related requests are blocked."),
 ]
 
 @router.get("/api/safety-rules")
