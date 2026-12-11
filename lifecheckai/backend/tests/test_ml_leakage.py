@@ -15,7 +15,7 @@ def _station_records() -> pd.DataFrame:
     rows = []
     for station in range(20):
         breach = station % 2
-        for year in range(2019, 2025):
+        for year in (2019, 2020, 2021, 2022, 2024):
             rows.append({
                 "Year": year, "State": "Delhi", "station_key": str(station),
                 "pH_Mean": 7.1, "TDS_Mean": 150 + breach * 2200, "Conductivity_Mean": 100 + breach * 500,
@@ -33,9 +33,10 @@ def labeled_panel():
 def test_temporal_holdout_separates_features_and_label_years(labeled_panel):
     train, test = ml_service.temporal_split(labeled_panel)
     assert train["year"].max() < test["year"].min()
-    assert train["target_year"].max() == 2021
-    assert test["year"].min() == 2022
-    assert (test["target_year"] == test["year"] + 1).all()
+    assert train["target_year"].max() < test["target_year"].min()
+    assert ((train["year"] == 2021) & (train["target_year"] == 2022)).any()
+    assert test["target_year"].eq(2024).all()
+    assert test["year"].eq(2022).all()
 
 
 def test_group_folds_exclude_held_out_stations_from_history(labeled_panel):
@@ -63,13 +64,30 @@ def test_panel_pairs_next_observed_year_and_excludes_unmeasured_targets():
     assert panel.loc[2022, "target_year"] == 2024
     assert panel.loc[2022, "tds_lag1"] == 150
     assert pd.isna(panel.loc[2022, ml_service.TARGET])
-    assert panel.loc[2024, "arsenic_is_missing"] == 1
+    assert pd.isna(panel.loc[2024, "arsenic"])
+
+
+def test_stage_b_ignores_legacy_flags_without_imputing_missing_readings():
+    records = _station_records().query("station_key == '0'").copy()
+    records["TDS_Exceeds_BIS"] = "TRUE"
+    records["Fluoride_Exceeds_BIS"] = 1
+    records["Arsenic_Exceeds_BIS"] = True
+    records.loc[records["Year"].eq(2020), ["TDS_Mean", "Arsenic_Mean", "Fluoride_Mean"]] = None
+    records.loc[records["Year"].eq(2022), ["TDS_Mean", "TDS_Exceeds_BIS"]] = [2200, "FALSE"]
+    panel = ml_service.build_station_panel(records).set_index("year", drop=False).rename_axis("sample_year")
+    assert panel.loc[2019, ml_service.TARGET] == 0
+    assert panel.loc[2021, ml_service.TARGET] == 1
+    features = ml_service._features(panel, ml_service._fit_breach_history(panel))
+    assert features.loc[2020, ["tds", "arsenic", "fluoride"]].isna().all()
+    assert not any(name in {"year", "target_year"} or name.endswith("_is_missing") for name in features)
 
 
 def test_saved_model_has_two_class_groundwater_holdout_and_real_shap():
     bundle = ml_service._ensure_model()
     metrics = bundle["metrics"]
     temporal = metrics["temporal_metrics"]
+    assert max(temporal["train_target_years"]) == 2022
+    assert temporal["test_target_years"] == [2024]
     for split in ("train", "test"):
         assert all(temporal[f"{split}_class_counts"][label] > 0 for label in ("0", "1"))
         assert set(temporal[f"{split}_source_counts"]) == {"groundwater"}

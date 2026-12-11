@@ -25,19 +25,19 @@ flowchart LR
 
 | Measure | Verified result | Evaluation |
 | --- | ---: | --- |
-| Water chemical risk, temporal ROC-AUC | **0.5620** | Groundwater only, 685 holdout pairs from 2022 to 2024 |
-| Water chemical risk, temporal PR-AUC | **0.4820** | Average precision, 245 breach outcomes and 440 without a recorded breach |
-| Water chemical risk, station GroupKFold ROC-AUC | **0.9011** | Mean of five station-disjoint folds |
+| Water chemical risk, temporal ROC-AUC | **0.6971** | Groundwater only, 889 station pairs with 2024 outcomes |
+| Water chemical risk, temporal PR-AUC | **0.5326** | Average precision, 297 breach outcomes and 592 without a measured breach |
+| Water chemical risk, station GroupKFold ROC-AUC | **0.8982** | Mean of five station-disjoint folds |
 | Open-Meteo PM2.5, raw → corrected MAE | **46.36 → 37.74 µg/m³** | **18.6% reduction** on a chronological holdout across four cities |
 | BIS rule layer, covered breach cases | **0 false negatives in 10 tests** | Deterministic boundary cases for microbiological and chemical violations |
-| Backend pytest | **79 passed** | Includes 15 guardrail and provider-fallback cases |
+| Backend pytest | **80 passed** | Includes 15 guardrail and provider-fallback cases |
 | Frontend Vitest | **13 passed** | Four test files, TypeScript and Next.js 16.2.2 production build passed |
 
-The temporal split excludes training labels that extend past 2021. Its lower discrimination is the relevant result for forecasting across years. The station-disjoint split measures generalization to held-out stations, with training observations available across the sampled years.
+The temporal split trains on 3,017 station pairs with outcome years through 2022, including 2021 to 2022 pairs. The holdout contains only 2024 outcomes. Numeric readings determine the labels. The measured breach rate was 59.46% in the training pairs and 33.41% in the holdout. The station-disjoint split measures generalization to held-out stations, with training observations available across the sampled years.
 
 ## Engineering decisions
 
-- **Current potability and future chemical risk answer different questions.** The BIS rules evaluate the latest readings, enforce zero coliform tolerance and surface missing critical tests. LightGBM estimates the likelihood of a recorded chemical exceedance at the next observed groundwater station-year. Unmeasured features stay missing, and station and state historical rates use only earlier records inside each training fold. SHAP explains how individual inputs shift the model’s log-odds.
+- **Current potability and future chemical risk answer different questions.** The BIS rules evaluate the latest readings, enforce zero coliform tolerance and surface missing critical tests. LightGBM estimates the likelihood of a measured chemical exceedance at the next observed groundwater station-year. Inputs include current readings, lags, annualized changes and past breach rates computed inside each training fold. LightGBM handles missing numeric values directly. Raw years and explicit missingness indicators are excluded. SHAP explains how individual inputs shift the model’s log-odds.
 - **Outdoor risk follows current outdoor exposures.** Live AQI, weather, UV and pollen drive the outdoor score. The historical groundwater baseline is served separately so a water sample cannot change advice about outdoor conditions.
 - **Redis makes shared state available across instances.** City snapshots expire after five minutes, presence after 30 seconds, and crowd reports after 24 hours. Vote deduplication uses a session-keyed Redis set. Offline development uses process-local TTL storage.
 - **Deployment serves prebuilt assets.** The water model, air bias model and station Parquet load at startup. The Render configuration uses one worker and leaves startup retraining disabled.

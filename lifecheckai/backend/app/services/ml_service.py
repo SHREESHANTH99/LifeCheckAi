@@ -35,17 +35,14 @@ from lifecheckai.backend.app.utils.rules import evaluate_bis_is10500
 
 logger = logging.getLogger(__name__)
 
-MODEL_VERSION = "water-chemical-lightgbm-v2"
+MODEL_VERSION = "water-chemical-lightgbm-v3"
 MODEL_DIR = Path(__file__).resolve().parents[2] / "models"
 MODEL_PATH = MODEL_DIR / "water_quality_model.joblib"
 TARGET = "will_breach_chemical_bis_next_year"
-TRAIN_THROUGH_YEAR = 2021
+TRAIN_THROUGH_YEAR = 2022
+HOLDOUT_TARGET_YEAR = 2024
 STATION_KEYS = ["state", "station_code"]
 CHEMICAL_PARAMETERS = ["tds", "ph", "fluoride", "arsenic", "nitrate", "bod", "conductivity"]
-CHEMICAL_FLAGS = {
-    "tds": "TDS_Exceeds_BIS", "fluoride": "Fluoride_Exceeds_BIS",
-    "arsenic": "Arsenic_Exceeds_BIS", "nitrate": "NitrateN_NitriteN_Exceeds_BIS",
-}
 READINGS = [*PARAM_NAMES, "nitrate_nitrite_as_n"]
 MODEL_READINGS = [*CHEMICAL_PARAMETERS, "temperature", "nitrate_nitrite_as_n"]
 READING_COLUMNS = {
@@ -55,13 +52,12 @@ READING_COLUMNS = {
 }
 HISTORY_KEYS = {"station_breach_rate": STATION_KEYS, "state_breach_rate": ["state"]}
 FEATURE_COLUMNS = [
-    "year",
-    *(feature for param in MODEL_READINGS for feature in (param, f"{param}_lag1", f"{param}_yoy_delta", f"{param}_is_missing")),
+    *(feature for param in MODEL_READINGS for feature in (param, f"{param}_lag1", f"{param}_yoy_delta")),
     *HISTORY_KEYS,
 ]
 LABEL_DEFINITION = (
-    "Recorded chemical exceedance at the next observed groundwater station-year. "
-    "Zero denotes no recorded exceedance among observed indicators. Untested parameters remain unknown."
+    "Chemical exceedance in numeric measurements at the next observed groundwater station-year. "
+    "Zero denotes no exceedance among measured parameters. Untested parameters remain unknown."
 )
 
 PARAMETER_GUIDELINES: dict[str, dict[str, Any]] = {
@@ -156,9 +152,6 @@ def _station_readings(records: pd.DataFrame) -> pd.DataFrame:
         values[f"{parameter}_min"] = observations.min(axis=1)
         values[f"{parameter}_max"] = observations.max(axis=1)
 
-    for parameter, column in CHEMICAL_FLAGS.items():
-        values[f"{parameter}_flag_max"] = pd.to_numeric(records.get(column, pd.Series(np.nan, index=records.index)), errors="coerce")
-
     working = pd.concat([identity, pd.DataFrame(values, index=records.index)], axis=1).dropna(subset=["year"])
     working = working[working["station_code"].ne("") & working["state"].ne("")]
     working["year"] = working["year"].astype(int)
@@ -184,12 +177,11 @@ def _bis_assessment(readings: dict) -> tuple[dict, dict]:
 
 def _chemical_breach(row: dict) -> float:
     upper = {parameter: row[f"{parameter}_max"] for parameter in CHEMICAL_PARAMETERS}
-    flags = [row[f"{parameter}_flag_max"] for parameter in CHEMICAL_FLAGS]
     high = evaluate_bis_is10500(upper)["violations"]
     low_ph = evaluate_bis_is10500({"ph": row["ph_min"]})["violations"]
-    if high or low_ph or any(flag > 0 for flag in flags):
+    if high or low_ph:
         return 1.0
-    return 0.0 if any(pd.notna(value) for value in (*upper.values(), *flags)) else np.nan
+    return 0.0 if any(pd.notna(value) for value in upper.values()) else np.nan
 
 
 def build_station_panel(records: pd.DataFrame) -> pd.DataFrame:
@@ -210,13 +202,12 @@ def build_station_panel(records: pd.DataFrame) -> pd.DataFrame:
     for parameter in MODEL_READINGS:
         features[f"{parameter}_lag1"] = lagged[parameter]
         features[f"{parameter}_yoy_delta"] = (panel[parameter] - lagged[parameter]) / years_elapsed
-        features[f"{parameter}_is_missing"] = panel[parameter].isna().astype(int)
     return pd.concat([panel, pd.DataFrame(features, index=panel.index)], axis=1)
 
 
 def temporal_split(labeled: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     train = labeled[labeled["target_year"].le(TRAIN_THROUGH_YEAR)]
-    test = labeled[labeled["year"].gt(TRAIN_THROUGH_YEAR)]
+    test = labeled[labeled["target_year"].eq(HOLDOUT_TARGET_YEAR)]
     return train, test
 
 
@@ -252,8 +243,9 @@ def _features(rows: pd.DataFrame, histories: dict[str, pd.DataFrame]) -> pd.Data
 def _fit_classifier(training: pd.DataFrame) -> tuple[LGBMClassifier, dict[str, pd.DataFrame]]:
     histories = _fit_breach_history(training)
     model = LGBMClassifier(
-        objective="binary", n_estimators=100, learning_rate=0.05, num_leaves=15,
-        min_child_samples=8, reg_lambda=1.0, random_state=42, n_jobs=2, verbosity=-1,
+        objective="binary", n_estimators=200, learning_rate=0.05, max_depth=5, num_leaves=15,
+        min_child_samples=20, colsample_bytree=0.8, subsample=0.8, subsample_freq=1,
+        reg_lambda=1.0, random_state=42, n_jobs=2, verbosity=-1,
     )
     model.fit(_features(training, histories), training[TARGET].astype(int))
     return model, histories
@@ -308,6 +300,8 @@ def train_model(force: bool = False) -> dict:
         "train_samples": len(train), "test_samples": len(test),
         "train_years": sorted(train["year"].unique().tolist()),
         "test_years": sorted(test["year"].unique().tolist()),
+        "train_target_years": sorted(train["target_year"].astype(int).unique().tolist()),
+        "test_target_years": sorted(test["target_year"].astype(int).unique().tolist()),
         "train_breaches": int(train[TARGET].sum()),
         "test_breaches": int(test[TARGET].sum()),
         "train_class_counts": {str(label): int(train[TARGET].eq(label).sum()) for label in (0, 1)},
@@ -339,6 +333,14 @@ def train_model(force: bool = False) -> dict:
         },
         "feature_names": FEATURE_COLUMNS,
         "dataset_years": sorted(panel["year"].unique().tolist()),
+        "breach_rates_by_year": {
+            str(year): {
+                "measured": int(outcomes.count()),
+                "breaches": int(outcomes.sum()),
+                "rate": round(float(outcomes.mean()), 6) if outcomes.count() else None,
+            }
+            for year, outcomes in panel.groupby("year")["bis_breach"]
+        },
         "source_sample_counts": labeled["water_source"].value_counts().to_dict(),
         "unverified_station_years": int(panel["bis_breach"].isna().sum()),
         "label_definition": LABEL_DEFINITION,
