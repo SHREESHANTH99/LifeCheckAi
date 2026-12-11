@@ -28,3 +28,6 @@ pandas>=2.2.0
 scikit-learn>=1.5.0
 joblib>=1.4.0
 numpy>=1.26.0
+lightgbm
+shap
+pyarrow

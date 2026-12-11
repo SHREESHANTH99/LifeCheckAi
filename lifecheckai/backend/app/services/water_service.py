@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from difflib import SequenceMatcher, get_close_matches
 from functools import lru_cache
 from pathlib import Path
@@ -10,15 +9,12 @@ from typing import Any
 
 import pandas as pd
 
-from lifecheckai.backend.app.services.maps_service import (
-    calculate_distance,
-    get_coordinates,
-    get_place_from_coordinates,
-)
 from lifecheckai.backend.app.utils.parser import CITY_TO_STATE, extract_state_from_text
+from lifecheckai.backend.app.utils.rules import haversine_km
 
 DATA_PATH = Path(__file__).resolve().parents[2] / "data"
 DATA_GLOB = "water_quality_clean_*.csv"
+STATIONS_PATH = DATA_PATH / "stations_geocoded.parquet"
 
 PARAM_NAMES = [
     "temperature",
@@ -61,7 +57,6 @@ PARAMETER_RANGE_COLUMN_MAP = {
 
 NUMERIC_COLUMNS = [
     "Year",
-    "STN_Code",
     "Temp_Min_C",
     "Temp_Max_C",
     "pH_Min",
@@ -199,6 +194,8 @@ def _station_preview(station: dict, *, include_distance: bool = True) -> dict:
     }
     if include_distance:
         payload["distance_km"] = station.get("distance_km")
+        if station.get("coordinate_source"):
+            payload["coordinate_source"] = station["coordinate_source"]
     return payload
 
 
@@ -218,7 +215,7 @@ def get_water_dataframe() -> pd.DataFrame:
         year_match = re.search(r"(\d{4})", path.stem)
         fallback_year = int(year_match.group(1)) if year_match else None
 
-        frame = pd.read_csv(path, low_memory=False)
+        frame = pd.read_csv(path, dtype={"STN_Code": "string"}, low_memory=False)
         if "Year" not in frame.columns and fallback_year is not None:
             frame["Year"] = fallback_year
 
@@ -234,7 +231,7 @@ def get_water_dataframe() -> pd.DataFrame:
         frame["Monitoring_Location"] = [
             _clean_location_name(loc, st) for loc, st in zip(locations, states)
         ]
-        frame["Station_Code"] = frame.get("STN_Code", "").map(_format_station_code)
+        frame["Station_Code"] = frame.get("STN_Code", pd.Series("", index=frame.index)).map(_format_station_code)
 
         frame["station_key"] = frame["Station_Code"]
         missing_keys = frame["station_key"].eq("")
@@ -531,109 +528,63 @@ def select_records(state: str, station_id: str | None = None, location: str | No
     )
 
 
-@lru_cache(maxsize=4096)
-def _station_coordinates(state: str, station_name: str) -> dict | None:
-    coords = get_coordinates(f"{station_name}, {state}, India")
-    if not coords or coords.get("lat") is None or coords.get("lon") is None:
-        return None
-
-    geocoding = coords.get("geocoding") or {}
-    if geocoding.get("provider") == "mock" and geocoding.get("source") == "mock_default":
-        return None
-
-    return {
-        "lat": float(coords["lat"]),
-        "lon": float(coords["lon"]),
-        "formatted_address": coords.get("formatted_address"),
-        "confidence": geocoding.get("confidence"),
-    }
+@lru_cache(maxsize=1)
+def _load_station_coordinates(modified_ns: int) -> pd.DataFrame:
+    return pd.read_parquet(STATIONS_PATH)
 
 
 def select_records_by_coordinates(lat: float, lon: float) -> dict | None:
-    resolved_place = get_place_from_coordinates(lat, lon) or {}
-    state = resolve_state_name(
-        str(resolved_place.get("city") or ""),
-        str(resolved_place.get("formatted_address") or ""),
-    )
-    if not state:
+    try:
+        coordinates = _load_station_coordinates(STATIONS_PATH.stat().st_mtime_ns)
+    except (OSError, ValueError, ImportError):
         return None
+
+    catalogs = {
+        state: {station["id"]: station for station in stations}
+        for state, stations in _station_catalog_by_state().items()
+    }
+    candidates = []
+    for row in coordinates.itertuples(index=False):
+        station = catalogs.get(row.state, {}).get(row.station_id)
+        if station is None or not (-90 <= row.latitude <= 90 and -180 <= row.longitude <= 180):
+            continue
+        distance = haversine_km(lat, lon, row.latitude, row.longitude)
+        candidates.append((distance, row.coordinate_source != "cpcb_station", row, station))
+    if not candidates:
+        return None
+
+    candidates.sort(key=lambda item: (item[0], item[1], item[2].station_id))
+    distance, _, selected, station = candidates[0]
+    nearby = []
+    seen = set()
+    for km, _, row, candidate in candidates:
+        if row.state != selected.state or row.station_id in seen:
+            continue
+        nearby.append(_station_preview({
+            **candidate, "distance_km": round(km, 2), "coordinate_source": row.coordinate_source,
+        }))
+        seen.add(row.station_id)
+        if len(nearby) == 3:
+            break
 
     frame = get_water_dataframe()
-    state_frame = frame[frame["State"] == state].copy()
-    if state_frame.empty:
+    station_frame = frame[(frame["State"] == selected.state) & (frame["station_key"] == selected.station_id)]
+    if station_frame.empty:
         return None
 
-    search_queries = [
-        str(resolved_place.get("city") or "").strip(),
-        str(resolved_place.get("formatted_address") or "").strip(),
-    ]
-    candidate_stations = _rank_stations(state, search_queries, limit=12)
-    if not candidate_stations:
-        candidate_stations = _station_catalog_by_state().get(state, [])[:12]
-
-    geocoded_matches: list[dict] = []
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        future_map = {
-            executor.submit(_station_coordinates, state, station["name"]): station
-            for station in candidate_stations
-        }
-        for future in as_completed(future_map):
-            station = future_map[future]
-            coords = future.result()
-            if not coords:
-                continue
-
-            station_with_distance = dict(station)
-            station_with_distance["distance_km"] = calculate_distance(
-                lat,
-                lon,
-                coords["lat"],
-                coords["lon"],
-            )
-            geocoded_matches.append(station_with_distance)
-
-    geocoded_matches.sort(key=lambda item: item.get("distance_km") or 0.0)
-    chosen = [station for station in geocoded_matches if (station.get("distance_km") or 0.0) <= 60][:3]
-    if not chosen:
-        chosen = geocoded_matches[:3]
-    if not chosen:
-        chosen = candidate_stations[:3]
-
-    if chosen:
-        station_ids = [station["id"] for station in chosen]
-        nearby_frame = state_frame[state_frame["station_key"].isin(station_ids)].copy()
-        if not nearby_frame.empty:
-            matched_station = chosen[0]
-            matched_location = matched_station["name"]
-            nearby = [_station_preview(station) for station in chosen]
-            return _build_selection_payload(
-                state=state,
-                frame=nearby_frame,
-                scope="nearby",
-                matched_station=matched_station,
-                matched_location=matched_location,
-                nearby_stations=nearby,
-                distance_km=matched_station.get("distance_km"),
-                resolved_place={
-                    "city": resolved_place.get("city"),
-                    "formatted_address": resolved_place.get("formatted_address"),
-                    "state": state,
-                },
-            )
-
-    fallback_stations = [
-        _station_preview(station, include_distance=False)
-        for station in _station_catalog_by_state().get(state, [])[:5]
-    ]
     return _build_selection_payload(
-        state=state,
-        frame=state_frame,
-        scope="state",
-        nearby_stations=fallback_stations,
+        state=selected.state,
+        frame=station_frame,
+        scope="nearby",
+        matched_station={**station, "coordinate_source": selected.coordinate_source},
+        nearby_stations=nearby,
+        matched_location=station["name"],
+        distance_km=distance,
         resolved_place={
-            "city": resolved_place.get("city"),
-            "formatted_address": resolved_place.get("formatted_address"),
-            "state": state,
+            "city": selected.city,
+            "formatted_address": f"{station['name']}, {selected.state}",
+            "state": selected.state,
+            "coordinate_source": selected.coordinate_source,
         },
     )
 

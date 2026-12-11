@@ -45,7 +45,7 @@ def get_stations(
 
 
 @router.get("/predict")
-async def predict_water_quality(
+def predict_water_quality(
     state: str = Query(..., description="Indian state to predict water quality for"),
     station_id: str | None = Query(None, description="Optional monitoring location identifier"),
     location: str | None = Query(None, description="Optional free-text monitoring location name"),
