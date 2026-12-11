@@ -1,4 +1,5 @@
 from pathlib import Path
+from math import isfinite
 import sys
 
 import pandas as pd
@@ -17,7 +18,7 @@ def _station_records() -> pd.DataFrame:
         for year in range(2019, 2025):
             rows.append({
                 "Year": year, "State": "Delhi", "station_key": str(station),
-                "pH_Mean": 7.1, "TDS_Mean": 150 + breach * 600, "Conductivity_Mean": 100 + breach * 500,
+                "pH_Mean": 7.1, "TDS_Mean": 150 + breach * 2200, "Conductivity_Mean": 100 + breach * 500,
                 "Nitrate_as_NO3_Mean": 4, "Arsenic_Mean": 0.003, "Fluoride_Mean": 0.6,
                 "Fecal_Coliform_Mean": breach, "Total_Coliform_Mean": breach,
             })
@@ -51,15 +52,35 @@ def test_group_folds_exclude_held_out_stations_from_history(labeled_panel):
         assert features.loc[~first_year, "state_breach_rate"].notna().all()
 
 
-def test_panel_excludes_gaps_and_unverified_targets():
+def test_panel_pairs_next_observed_year_and_excludes_unmeasured_targets():
     records = _station_records()
-    records = records[records["station_key"].eq("0") & records["Year"].isin([2019, 2021, 2022])].copy()
-    records.loc[records["Year"].eq(2022), "Arsenic_Mean"] = None
+    records = records[records["station_key"].eq("0") & records["Year"].isin([2019, 2022, 2024])].copy()
+    columns = ["pH_Mean", "TDS_Mean", "Conductivity_Mean", "Nitrate_as_NO3_Mean", "Arsenic_Mean", "Fluoride_Mean"]
+    records.loc[records["Year"].eq(2024), columns] = None
     panel = ml_service.build_station_panel(records).set_index("year")
-    assert pd.isna(panel.loc[2019, ml_service.TARGET])
-    assert pd.isna(panel.loc[2021, "tds_lag1"])
-    assert pd.isna(panel.loc[2021, ml_service.TARGET])
-    assert panel.loc[2022, "arsenic_is_missing"] == 1
+    assert panel.loc[2019, "target_year"] == 2022
+    assert panel.loc[2019, ml_service.TARGET] == 0
+    assert panel.loc[2022, "target_year"] == 2024
+    assert panel.loc[2022, "tds_lag1"] == 150
+    assert pd.isna(panel.loc[2022, ml_service.TARGET])
+    assert panel.loc[2024, "arsenic_is_missing"] == 1
+
+
+def test_saved_model_has_two_class_groundwater_holdout_and_real_shap():
+    bundle = ml_service._ensure_model()
+    metrics = bundle["metrics"]
+    temporal = metrics["temporal_metrics"]
+    for split in ("train", "test"):
+        assert all(temporal[f"{split}_class_counts"][label] > 0 for label in ("0", "1"))
+        assert set(temporal[f"{split}_source_counts"]) == {"groundwater"}
+    assert isfinite(temporal["roc_auc"]) and temporal["roc_auc"] > 0.5
+    assert isfinite(temporal["pr_auc"])
+    assert isfinite(metrics["group_cv_roc_auc"]) and metrics["group_cv_roc_auc"] > 0.5
+    records = water_service.get_water_dataframe()
+    first = records.loc[records["Year"].idxmax()]
+    station = records[records["State"].eq(first["State"]) & records["station_key"].eq(first["station_key"])]
+    result = ml_service._build_prediction({"state": first["State"], "scope": "station", "frame": station})
+    assert result["shap_drivers"]
 
 
 def _predict_station(frame: pd.DataFrame, monkeypatch, bundle: dict) -> dict:

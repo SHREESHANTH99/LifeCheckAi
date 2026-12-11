@@ -23,11 +23,9 @@ from sklearn.metrics import (
 from sklearn.model_selection import GroupKFold
 
 from lifecheckai.backend.app.services.water_service import (
-    DATA_PATH,
     PARAMETER_COLUMN_MAP,
     PARAMETER_RANGE_COLUMN_MAP,
     PARAM_NAMES,
-    _format_station_code,
     _normalize_text,
     get_water_dataframe,
     select_records,
@@ -37,33 +35,34 @@ from lifecheckai.backend.app.utils.rules import evaluate_bis_is10500
 
 logger = logging.getLogger(__name__)
 
-MODEL_VERSION = "water-bis-lightgbm-v1"
+MODEL_VERSION = "water-chemical-lightgbm-v2"
 MODEL_DIR = Path(__file__).resolve().parents[2] / "models"
 MODEL_PATH = MODEL_DIR / "water_quality_model.joblib"
-TARGET = "will_breach_bis_next_year"
+TARGET = "will_breach_chemical_bis_next_year"
 TRAIN_THROUGH_YEAR = 2021
-STATION_KEYS = ["water_source", "state", "station_code"]
-READINGS = [*PARAM_NAMES, "nitrate_nitrite_as_n", "river_reported_nitrate", "dissolved_oxygen"]
+STATION_KEYS = ["state", "station_code"]
+CHEMICAL_PARAMETERS = ["tds", "ph", "fluoride", "arsenic", "nitrate", "bod", "conductivity"]
+CHEMICAL_FLAGS = {
+    "tds": "TDS_Exceeds_BIS", "fluoride": "Fluoride_Exceeds_BIS",
+    "arsenic": "Arsenic_Exceeds_BIS", "nitrate": "NitrateN_NitriteN_Exceeds_BIS",
+}
+READINGS = [*PARAM_NAMES, "nitrate_nitrite_as_n"]
+MODEL_READINGS = [*CHEMICAL_PARAMETERS, "temperature", "nitrate_nitrite_as_n"]
 READING_COLUMNS = {
     **{parameter: (column, *PARAMETER_RANGE_COLUMN_MAP[parameter]) for parameter, column in PARAMETER_COLUMN_MAP.items()},
     "nitrate": ("Nitrate_as_NO3_Mean", "Nitrate_as_NO3_Min", "Nitrate_as_NO3_Max"),
     "nitrate_nitrite_as_n": (PARAMETER_COLUMN_MAP["nitrate"], *PARAMETER_RANGE_COLUMN_MAP["nitrate"]),
 }
-RIVER_PARAMETERS = {
-    "temperature": "Temperature", "ph": "pH", "conductivity": "Conductivity",
-    "bod": "BOD", "river_reported_nitrate": "Nitrate", "fecal_coliform": "Faecal_Coliform",
-    "total_coliform": "Total_Coliform", "dissolved_oxygen": "DO",
-}
-HISTORY_KEYS = {
-    "station_breach_rate": STATION_KEYS,
-    "state_breach_rate": ["water_source", "state"],
-}
+HISTORY_KEYS = {"station_breach_rate": STATION_KEYS, "state_breach_rate": ["state"]}
 FEATURE_COLUMNS = [
-    "year", "is_river",
-    *(feature for param in READINGS for feature in (param, f"{param}_lag1", f"{param}_yoy_delta", f"{param}_is_missing")),
+    "year",
+    *(feature for param in MODEL_READINGS for feature in (param, f"{param}_lag1", f"{param}_yoy_delta", f"{param}_is_missing")),
     *HISTORY_KEYS,
 ]
-LABEL_DEFINITION = "BIS breach at the same station in the next calendar year. Unverified outcomes are excluded."
+LABEL_DEFINITION = (
+    "Recorded chemical exceedance at the next observed groundwater station-year. "
+    "Zero denotes no recorded exceedance among observed indicators. Untested parameters remain unknown."
+)
 
 PARAMETER_GUIDELINES: dict[str, dict[str, Any]] = {
     "temperature": {
@@ -136,33 +135,6 @@ def _safe_float(value: Any) -> float | None:
     return float(value)
 
 
-def _river_records() -> pd.DataFrame:
-    frames = []
-    for path in sorted(DATA_PATH.glob("raw/cpcb_river/gee_stations_*.csv")):
-        year = path.stem.rsplit("_", 1)[-1]
-        if not year.isdigit() or int(year) < 2023:
-            continue
-
-        columns = {"Station_Code", "State", "Location"}
-        columns.update(f"{name}_{bound}" for name in RIVER_PARAMETERS.values() for bound in ("Min", "Max"))
-        data = pd.read_csv(path, usecols=lambda name: name in columns, dtype={"Station_Code": "string"})
-        if not {"Station_Code", "State"} <= set(data):
-            continue
-
-        data["Year"] = int(year)
-        data["water_source"] = "river"
-        data["station_key"] = data["Station_Code"].map(_format_station_code)
-        if "Location" in data:
-            data["station_key"] = data["station_key"].where(data["station_key"].ne(""), data["Location"].map(_normalize_text))
-        for parameter, name in RIVER_PARAMETERS.items():
-            lower = pd.to_numeric(data.get(f"{name}_Min", pd.Series(np.nan, index=data.index)), errors="coerce")
-            upper = pd.to_numeric(data.get(f"{name}_Max", pd.Series(np.nan, index=data.index)), errors="coerce")
-            if parameter in PARAMETER_COLUMN_MAP:
-                min_column, max_column = PARAMETER_RANGE_COLUMN_MAP[parameter]
-                data[min_column], data[max_column] = lower, upper
-            data[PARAMETER_COLUMN_MAP.get(parameter, parameter)] = pd.concat([lower, upper], axis=1).mean(axis=1)
-        frames.append(data)
-    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
 def _station_readings(records: pd.DataFrame) -> pd.DataFrame:
@@ -172,7 +144,7 @@ def _station_readings(records: pd.DataFrame) -> pd.DataFrame:
     identity = pd.DataFrame({
         "year": pd.to_numeric(records["Year"], errors="coerce"),
         "state": records["State"].fillna("").map(_normalize_text),
-        "station_code": records["station_key"].fillna("").astype(str),
+        "station_code": records["station_key"].fillna("").map(_normalize_text),
         "water_source": records.get("water_source", pd.Series("groundwater", index=records.index)).fillna("groundwater"),
     })
     values = {}
@@ -184,6 +156,9 @@ def _station_readings(records: pd.DataFrame) -> pd.DataFrame:
         values[f"{parameter}_min"] = observations.min(axis=1)
         values[f"{parameter}_max"] = observations.max(axis=1)
 
+    for parameter, column in CHEMICAL_FLAGS.items():
+        values[f"{parameter}_flag_max"] = pd.to_numeric(records.get(column, pd.Series(np.nan, index=records.index)), errors="coerce")
+
     working = pd.concat([identity, pd.DataFrame(values, index=records.index)], axis=1).dropna(subset=["year"])
     working = working[working["station_code"].ne("") & working["state"].ne("")]
     working["year"] = working["year"].astype(int)
@@ -191,7 +166,8 @@ def _station_readings(records: pd.DataFrame) -> pd.DataFrame:
         column: "min" if column.endswith("_min") else "max" if column.endswith("_max") else "mean"
         for column in values
     }
-    return working.groupby([*STATION_KEYS, "year"], as_index=False).agg(aggregations)
+    working = working[working["water_source"].eq("groundwater")]
+    return working.groupby([*STATION_KEYS, "water_source", "year"], as_index=False).agg(aggregations)
 
 
 def _bis_assessment(readings: dict) -> tuple[dict, dict]:
@@ -206,26 +182,34 @@ def _bis_assessment(readings: dict) -> tuple[dict, dict]:
     return result, upper
 
 
+def _chemical_breach(row: dict) -> float:
+    upper = {parameter: row[f"{parameter}_max"] for parameter in CHEMICAL_PARAMETERS}
+    flags = [row[f"{parameter}_flag_max"] for parameter in CHEMICAL_FLAGS]
+    high = evaluate_bis_is10500(upper)["violations"]
+    low_ph = evaluate_bis_is10500({"ph": row["ph_min"]})["violations"]
+    if high or low_ph or any(flag > 0 for flag in flags):
+        return 1.0
+    return 0.0 if any(pd.notna(value) for value in (*upper.values(), *flags)) else np.nan
+
+
 def build_station_panel(records: pd.DataFrame) -> pd.DataFrame:
     panel = _station_readings(records)
     if panel.empty:
         return panel
 
-    statuses = [_bis_assessment(row)[0]["status"] for row in panel.to_dict("records")]
-    panel["bis_breach"] = pd.Series(statuses, index=panel.index).map({"drinkable": 0.0, "not_drinkable": 1.0})
+    panel["bis_breach"] = [_chemical_breach(row) for row in panel.to_dict("records")]
     panel = panel.sort_values([*STATION_KEYS, "year"]).reset_index(drop=True)
     stations = panel.groupby(STATION_KEYS, sort=False)
     previous_year = stations["year"].shift()
-    lagged = stations[READINGS].shift().where(panel["year"].eq(previous_year + 1), axis=0)
-    following_year = stations["year"].shift(-1)
+    lagged = stations[MODEL_READINGS].shift()
+    years_elapsed = panel["year"] - previous_year
     features = {
-        "is_river": panel["water_source"].eq("river").astype(int),
-        "target_year": following_year.where(following_year.eq(panel["year"] + 1)),
-        TARGET: stations["bis_breach"].shift(-1).where(following_year.eq(panel["year"] + 1)),
+        "target_year": stations["year"].shift(-1),
+        TARGET: stations["bis_breach"].shift(-1),
     }
-    for parameter in READINGS:
+    for parameter in MODEL_READINGS:
         features[f"{parameter}_lag1"] = lagged[parameter]
-        features[f"{parameter}_yoy_delta"] = panel[parameter] - lagged[parameter]
+        features[f"{parameter}_yoy_delta"] = (panel[parameter] - lagged[parameter]) / years_elapsed
         features[f"{parameter}_is_missing"] = panel[parameter].isna().astype(int)
     return pd.concat([panel, pd.DataFrame(features, index=panel.index)], axis=1)
 
@@ -304,14 +288,14 @@ def train_model(force: bool = False) -> dict:
         if bundle:
             return dict(bundle["metrics"])
 
-    records = pd.concat([get_water_dataframe(), _river_records()], ignore_index=True)
+    records = get_water_dataframe()
     panel = build_station_panel(records)
     if panel.empty:
         return {"error": "No station-year water quality data found."}
 
     labeled = panel.dropna(subset=[TARGET]).reset_index(drop=True)
     train, test = temporal_split(labeled)
-    if train.empty or test.empty or labeled["station_code"].nunique() < 5:
+    if train[TARGET].nunique() != 2 or test[TARGET].nunique() != 2 or labeled["station_code"].nunique() < 5:
         return {
             "error": "Insufficient observed BIS outcomes for a temporal holdout and five station folds.",
             "train_samples": len(train), "test_samples": len(test),
@@ -326,6 +310,8 @@ def train_model(force: bool = False) -> dict:
         "test_years": sorted(test["year"].unique().tolist()),
         "train_breaches": int(train[TARGET].sum()),
         "test_breaches": int(test[TARGET].sum()),
+        "train_class_counts": {str(label): int(train[TARGET].eq(label).sum()) for label in (0, 1)},
+        "test_class_counts": {str(label): int(test[TARGET].eq(label).sum()) for label in (0, 1)},
         "train_source_counts": train["water_source"].value_counts().to_dict(),
         "test_source_counts": test["water_source"].value_counts().to_dict(),
         "training_mode": "classifier" if train[TARGET].nunique() == 2 else "single_class_baseline",
