@@ -55,6 +55,7 @@ export const AlertItemSchema = z.object({
   id: z.string().optional(),
   city: z.string(),
   type: z.string().optional(),
+  source: z.string().nullable().optional(),
   level: z.string().optional(),
   category: z.enum(["air", "weather", "pollen", "uv", "water"]).optional(),
   severity: z.enum(["SAFE", "CAUTION", "UNSAFE", "critical", "high", "info", "warning"]).optional(),
@@ -77,6 +78,9 @@ export const SafetyDataSchema = z.object({
   data_incomplete: z.boolean().optional(),
   realtime_sync: z.string().optional(),
   composite_score: z.number().nullable().optional(),
+  outdoor_score: z.number().nullable().optional(),
+  water_baseline_score: z.number().nullable().optional(),
+  bias_corrected: z.boolean().optional(),
   alerts: z.array(AlertItemSchema).default([]),
 });
 
@@ -140,6 +144,9 @@ export function parseSafetyResponse(raw: unknown): SafetyDataValidated {
     data_incomplete: payload.data_incomplete,
     realtime_sync: payload.realtime_sync,
     composite_score: payload.composite_score,
+    outdoor_score: payload.outdoor_score,
+    water_baseline_score: payload.water_baseline_score,
+    bias_corrected: payload.bias_corrected,
     alerts: Array.isArray(payload.alerts) ? payload.alerts : [],
   };
 

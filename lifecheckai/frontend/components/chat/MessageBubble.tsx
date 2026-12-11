@@ -16,6 +16,7 @@ export interface ChatMessage {
   content: string;
   timestamp: Date;
   metadata?: Record<string, unknown>;
+  sources?: string[];
   isStreaming?: boolean;
 }
 
@@ -133,6 +134,15 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </div>
         </div>
 
+        {!!message.sources?.length && (
+          <ul aria-label="Response sources" className="ml-[44px] mt-2 flex flex-wrap gap-1.5">
+            {message.sources.map(source => (
+              <li key={source} className="rounded-full border border-white/10 px-2 py-0.5 text-[11px] text-text-secondary">
+                {source}
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="flex items-center gap-3 mt-1.5 ml-[44px]">
           <div className="text-[11px] text-text-muted font-mono opacity-0 group-hover:opacity-100 transition-opacity">
             {formatTime(message.timestamp)}

@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import type { z } from 'zod';
+import type { WaterPredictionSchema } from '@/lib/api/schemas/water';
 import { Droplets, AlertCircle, TrendingUp } from 'lucide-react';
 
 interface Metric {
@@ -15,12 +17,56 @@ interface WaterMetricsProps {
   metrics: Metric[];
   isLoading?: boolean;
   onMetricClick?: (metricId: string) => void;
+  prediction?: z.output<typeof WaterPredictionSchema> | null;
+}
+
+export function WaterRiskSummary({ prediction }: Pick<WaterMetricsProps, 'prediction'>) {
+  if (!prediction) return null;
+  const drivers = (prediction.shap_drivers ?? []).slice(0, 3);
+  const scale = Math.max(0.01, ...drivers.map(driver => Math.abs(driver.impact)));
+  const labels = { drinkable: 'Drinkable', not_drinkable: 'Not drinkable', unverified: 'Unverified' };
+  return (
+    <section className="grid gap-4 rounded-xl border border-white/10 p-4 sm:grid-cols-2">
+      <div>
+        <h3 className="text-sm font-semibold">BIS IS 10500 potability</h3>
+        <p className="mt-1 text-sm">{prediction.bis_status ? labels[prediction.bis_status] : prediction.prediction}</p>
+        {!!prediction.untested_critical_params?.length && (
+          <p className="mt-2 rounded-md bg-yellow-500/15 px-2 py-1 text-xs text-yellow-300">
+            Untested critical parameters · {prediction.untested_critical_params.map(name => name.replaceAll('_', ' ')).join(', ')}
+          </p>
+        )}
+      </div>
+      <div>
+        <h3 className="text-sm font-semibold">Next-observed-year chemical risk</h3>
+        <p className="mt-1 text-sm">{prediction.deterioration_risk_prob == null
+          ? 'Forecast unavailable'
+          : `${Math.round(prediction.deterioration_risk_prob * 100)}%`}</p>
+        {!!drivers.length && (
+          <ul aria-label="Largest model impacts in log odds" className="mt-2 space-y-2">
+            {drivers.map(driver => (
+              <li key={driver.feature}>
+                <div className="flex justify-between gap-2 text-xs">
+                  <span>{driver.feature.replaceAll('_', ' ')}</span>
+                  <span>{driver.impact > 0 ? '+' : ''}{driver.impact.toFixed(2)}</span>
+                </div>
+                <div className="mt-1 h-1.5 rounded-full bg-white/10" aria-hidden>
+                  <div className={`h-full rounded-full ${driver.direction === 'increases_risk' ? 'bg-red-400' : 'bg-green-400'}`}
+                    style={{ width: `${Math.abs(driver.impact) / scale * 100}%` }} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
 }
 
 export const WaterMetrics: React.FC<WaterMetricsProps> = ({
   metrics,
   isLoading = false,
   onMetricClick,
+  prediction,
 }) => {
   const [expandedMetric, setExpandedMetric] = useState<string | null>(null);
 
@@ -88,6 +134,7 @@ export const WaterMetrics: React.FC<WaterMetricsProps> = ({
 
   return (
     <div className="space-y-3">
+      <WaterRiskSummary prediction={prediction} />
       {metrics.map((metric) => {
         const style = getStatusStyle(metric.status);
         const change = getChangePercentage(metric.historicalValue, metric.value);

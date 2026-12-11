@@ -203,6 +203,15 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ initialCity = 'Del
             )
           );
         },
+        onMetadata: (metadata) => {
+          const raw = metadata && typeof metadata === 'object' && 'sources' in metadata ? metadata.sources : undefined;
+          const sources = Array.isArray(raw)
+            ? raw.filter((source): source is string => typeof source === 'string')
+            : [];
+          setMessages(prev => prev.map(message =>
+            message.id === aiMessageId ? { ...message, sources } : message
+          ));
+        },
         onSuggestions: (suggestions) => {
           setSuggestedPrompts(suggestions || []);
           setShowSuggestions((suggestions || []).length > 0);

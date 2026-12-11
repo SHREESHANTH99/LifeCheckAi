@@ -20,6 +20,8 @@ from lifecheckai.backend.app.services.gemini_service import (
     stream_response,
 )
 from lifecheckai.backend.app.services.water_service import resolve_state_name
+from lifecheckai.backend.app.services.open_meteo_service import get_forecast
+from lifecheckai.backend.app.services.sachet_service import get_sachet_alerts
 from lifecheckai.backend.app.utils.confidence import compute_confidence
 from lifecheckai.backend.app.utils.intent import detect_intent
 from lifecheckai.backend.app.utils.parser import extract_location, match_location
@@ -35,6 +37,10 @@ router = APIRouter(tags=["Chat"])
 logger = logging.getLogger(__name__)
 
 
+class GroundedChatResponse(ChatResponse):
+    sources: list[str] = Field(default_factory=list)
+
+
 class ChatStreamRequest(BaseModel):
     query: str = Field(min_length=1)
     city: str = "Delhi"
@@ -42,8 +48,8 @@ class ChatStreamRequest(BaseModel):
     memory: list[dict] = Field(default_factory=list)
 
 
-@router.get("/ask", response_model=ChatResponse)
-@router.get("/api/ask", response_model=ChatResponse)
+@router.get("/ask", response_model=GroundedChatResponse)
+@router.get("/api/ask", response_model=GroundedChatResponse)
 async def ask(
     query: str = Query(..., description="Natural-language environment or safety question"),
     user_profile: str | None = Query(
@@ -61,7 +67,7 @@ async def ask(
             "I cannot assist with that request. I can help with environmental safety guidance, "
             "risk interpretation, and official-health-aligned precautions for your city."
         )
-        return ChatResponse(
+        return GroundedChatResponse(
             query=query,
             intent=intent,
             location=ChatLocation(
@@ -90,7 +96,7 @@ async def ask(
             intent_detected=intent,
         )
 
-    safety_snapshot = _safe_city_safety_snapshot(requested_location)
+    safety_snapshot = await asyncio.to_thread(_safe_city_safety_snapshot, requested_location)
     normalized = _normalize_snapshot(safety_snapshot, requested_location)
 
     critical = check_critical(normalized)
@@ -102,11 +108,12 @@ async def ask(
             "water": _critical_water_text(normalized),
             "action": _profile_action(critical["recommendation"], profile),
         }
-        return ChatResponse(
+        return GroundedChatResponse(
             query=query,
             intent=intent,
             location=ChatLocation(**_location_payload(normalized)),
             source=_source_payload(normalized),
+            sources=_grounding_sources(normalized),
             confidence=100,
             safety_override=critical,
             structured_answer=StructuredAnswer(**sections),
@@ -124,6 +131,7 @@ async def ask(
             intent_detected=intent,
         )
 
+    await _add_grounding(normalized, safety_snapshot)
     prompt = build_prompt(normalized, query, intent, profile)
     ai_response, ai_provider = await generate_response_async(prompt)
     ai_sections = normalize_sections(ai_response)
@@ -133,11 +141,12 @@ async def ask(
     if not used_ai:
         source_payload["ai_errors"] = "Providers returned no valid structured response."
 
-    return ChatResponse(
+    return GroundedChatResponse(
         query=query,
         intent=intent,
         location=ChatLocation(**_location_payload(normalized)),
         source=source_payload,
+        sources=_grounding_sources(normalized),
         confidence=compute_confidence(normalized),
         safety_override=None,
         structured_answer=StructuredAnswer(**sections),
@@ -212,6 +221,7 @@ def _stream_chat_response(payload: ChatStreamRequest) -> StreamingResponse:
                         "blocked_reason": blocked_reason,
                         "location_extracted": city,
                         "intent_detected": "general",
+                        "sources": [],
                     },
                 )
                 yield _event_stream("cards", {"type": "cards", "cards": []})
@@ -233,6 +243,7 @@ def _stream_chat_response(payload: ChatStreamRequest) -> StreamingResponse:
                 yield _event_stream("chunk", {"type": "chunk", "text": text})
             else:
                 profile_dict = {"type": profile} if profile else None
+                await _add_grounding(normalized, safety_snapshot)
                 prompt = build_prompt(normalized, query, intent, profile_dict)
                 prompt += (
                     "\n\nSTREAMING RESPONSE FORMAT: Return a concise readable answer "
@@ -268,6 +279,7 @@ def _stream_chat_response(payload: ChatStreamRequest) -> StreamingResponse:
                     "location_extracted": city,
                     "intent_detected": intent,
                     "provider": provider,
+                    "sources": _grounding_sources(normalized),
                 },
             )
             yield _event_stream("cards", {"type": "cards", "cards": cards})
@@ -464,6 +476,43 @@ def _location_payload(data: dict) -> dict:
         "groundwater_state": data.get("groundwater_state"),
         "formatted_address": data.get("formatted_address"),
     }
+
+
+async def _add_grounding(data: dict, snapshot: dict) -> None:
+    coordinates = snapshot.get("coordinates") or {}
+    lat, lon = coordinates.get("lat"), coordinates.get("lon")
+    alert_task = asyncio.to_thread(get_sachet_alerts)
+    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+        alerts, forecast = await asyncio.gather(
+            alert_task, asyncio.to_thread(get_forecast, lat, lon), return_exceptions=True,
+        )
+    else:
+        (alerts,) = await asyncio.gather(alert_task, return_exceptions=True)
+        forecast = None
+    regions = [str(data.get(field) or "").casefold() for field in ("city", "groundwater_state")]
+    if isinstance(alerts, list):
+        local = [alert for alert in alerts if any(region and region in str(alert.get("city") or "").casefold() for region in regions)]
+        unscoped = [{**alert, "scope": "area_unverified"} for alert in alerts if not alert.get("city")]
+        data["ndma_alerts"] = (local + unscoped)[:5]
+    if isinstance(forecast, dict):
+        data["safe_activity_window"] = forecast.get("safe_activity_window")
+        data["forecast_timezone"] = forecast.get("timezone")
+
+
+def _grounding_sources(data: dict) -> list[str]:
+    sources = []
+    names = {"openaq_v3": "OpenAQ v3", "open_meteo": "Open-Meteo", "google": "Google"}
+    for field in ("air", "weather"):
+        source = names.get(data[field].get("source"))
+        if source and source not in sources:
+            sources.append(source)
+    if data.get("forecast_timezone") and "Open-Meteo" not in sources:
+        sources.append("Open-Meteo")
+    if data.get("ndma_alerts"):
+        sources.append("NDMA SACHET")
+    if data.get("water"):
+        sources.append("CPCB Groundwater")
+    return sources
 
 
 def _source_payload(data: dict) -> dict:

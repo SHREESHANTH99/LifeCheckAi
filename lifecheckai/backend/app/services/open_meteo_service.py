@@ -1,14 +1,17 @@
 from datetime import datetime, timedelta
 from functools import lru_cache
 from math import isfinite
+from math import cos, pi, sin
+from pathlib import Path
 from time import monotonic
 
 import httpx
 
-from lifecheckai.backend.app.utils.rules import air_safety, aqi_safety_score, weather_safety
+from lifecheckai.backend.app.utils.rules import air_safety, aqi_safety_score, haversine_km, weather_safety
 
 WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
 AIR_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
+BIAS_MODEL_PATH = Path(__file__).resolve().parents[2] / "models" / "aqi_bias_model.joblib"
 CACHE_TTL_SECONDS = 300
 WEATHER_FIELDS = (
     "temperature_2m", "relative_humidity_2m", "apparent_temperature", "weather_code",
@@ -178,6 +181,59 @@ def select_safe_activity_window(hours: list[dict], now: datetime | None = None) 
     return best
 
 
+@lru_cache(maxsize=1)
+def load_aqi_bias_model() -> dict:
+    import joblib
+
+    try:
+        bundle = joblib.load(BIAS_MODEL_PATH)
+        if bundle.get("model_version") == "aqi-pm25-residual-lightgbm-v1":
+            return bundle
+    except (OSError, ValueError, EOFError, ImportError, AttributeError):
+        pass
+    return {}
+
+
+def _bias_corrections(lat: float, lon: float, weather: dict, air: dict) -> tuple[dict, float | None]:
+    bundle = load_aqi_bias_model()
+    if not bundle or not bundle.get("stations"):
+        return {}, None
+    import pandas as pd
+
+    distances = {
+        city: haversine_km(lat, lon, station["latitude"], station["longitude"])
+        for city, station in bundle["stations"].items()
+    }
+    city = min(distances, key=distances.__getitem__)
+    if distances[city] > 25:
+        return {}, None
+    metrics = bundle["metrics"]
+    records = {}
+    for timestamp, pollutant in air.items():
+        if timestamp not in weather:
+            continue
+        values = pollutant | weather[timestamp]
+        fields = ("pm2_5", "pm10", "nitrogen_dioxide", "ozone", "temperature_2m",
+                  "relative_humidity_2m", "wind_speed_10m", "wind_direction_10m")
+        if any(not isinstance(values.get(name), (int, float)) or not isfinite(values[name]) for name in fields):
+            continue
+        angle = 2 * pi * datetime.fromisoformat(timestamp).hour / 24
+        records[timestamp] = values | {
+            "city_code": metrics["city_codes"][city], "local_hour_sin": sin(angle), "local_hour_cos": cos(angle),
+        }
+    if not records:
+        return {}, None
+    rows = pd.DataFrame.from_dict(records, orient="index")[bundle["feature_columns"]]
+    try:
+        residuals = bundle["model"].predict(rows)
+    except (KeyError, ValueError, TypeError):
+        return {}, None
+    return {
+        timestamp: max(0, records[timestamp]["pm2_5"] + float(residual))
+        for timestamp, residual in zip(rows.index, residuals) if isfinite(residual)
+    }, metrics.get("mae_reduction_pct")
+
+
 def get_forecast(lat: float, lon: float, profile: str = "general") -> dict | None:
     weather = _load(WEATHER_URL, lat, lon)
     air = _load(AIR_URL, lat, lon)
@@ -185,9 +241,13 @@ def get_forecast(lat: float, lon: float, profile: str = "general") -> dict | Non
         return None
 
     air_by_time = _hourly_rows(air, AIR_FIELDS)
+    weather_by_time = _hourly_rows(weather, WEATHER_FIELDS)
+    corrected_pm25, improvement = _bias_corrections(lat, lon, weather_by_time, air_by_time)
     hours = []
-    for timestamp, conditions in _hourly_rows(weather, WEATHER_FIELDS).items():
+    for timestamp, conditions in weather_by_time.items():
         pollutants = air_by_time.get(timestamp, {})
+        if timestamp in corrected_pm25:
+            pollutants = {**pollutants, "pm2_5": corrected_pm25[timestamp]}
         estimate = particulate_air_quality(pollutants, "open_meteo")
         aqi = estimate["aqi"] if estimate else None
         temperature = conditions["temperature_2m"]
@@ -204,6 +264,7 @@ def get_forecast(lat: float, lon: float, profile: str = "general") -> dict | Non
             "feels_like": heat, "humidity": conditions["relative_humidity_2m"],
             "weather_code": conditions["weather_code"], "wind_speed": conditions["wind_speed_10m"],
             "wind_direction": conditions["wind_direction_10m"], "pollutants": pollutants,
+            "bias_corrected": timestamp in corrected_pm25,
         })
 
     if not any(hour["risk_score"] is not None for hour in hours):
@@ -213,6 +274,8 @@ def get_forecast(lat: float, lon: float, profile: str = "general") -> dict | Non
     return {
         "source": "open_meteo",
         "aqi_basis": "particulate_estimate",
+        "bias_corrected": bool(corrected_pm25),
+        "model_mae_improvement_pct": improvement if corrected_pm25 else None,
         "timezone": weather["timezone"],
         "profile": profile,
         "hours": hours,
