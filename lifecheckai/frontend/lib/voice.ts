@@ -1,0 +1,176 @@
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://127.0.0.1:8000";
+
+export interface SpeakOptions {
+  onStart?: () => void;
+  onEnd?: () => void;
+  onError?: (error: Error) => void;
+  rate?: number;
+  pitch?: number;
+  volume?: number;
+}
+
+export interface AudioAnalyzerState {
+  isPlaying: boolean;
+  frequency: Uint8Array;
+  dataArray: Uint8Array;
+}
+
+interface BriefingData {
+  city: string;
+  overall?: { verdict?: string; summary?: string };
+  air_quality?: { aqi?: number; level?: string; advice?: string };
+  weather?: { temp_celsius?: number; condition?: string; advice?: string };
+  pollen?: { level?: string; advice?: string };
+}
+
+let currentAudio: HTMLAudioElement | null = null;
+let currentSpeech: SpeechSynthesisUtterance | null = null;
+
+function stopSpeaking(): void {
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio.currentTime = 0;
+    currentAudio = null;
+  }
+  currentSpeech = null;
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+async function playAudioBlob(blob: Blob, options: SpeakOptions): Promise<void> {
+  const url = URL.createObjectURL(blob);
+  const audio = new Audio(url);
+  currentAudio = audio;
+
+  await new Promise<void>((resolve, reject) => {
+    audio.onplaying = () => options.onStart?.();
+    audio.onended = () => {
+      URL.revokeObjectURL(url);
+      if (currentAudio === audio) currentAudio = null;
+      options.onEnd?.();
+      resolve();
+    };
+    audio.onerror = () => {
+      URL.revokeObjectURL(url);
+      if (currentAudio === audio) currentAudio = null;
+      reject(new Error("Audio playback failed."));
+    };
+    audio.play().catch((error: unknown) => {
+      URL.revokeObjectURL(url);
+      if (currentAudio === audio) currentAudio = null;
+      reject(error instanceof Error ? error : new Error("Audio playback failed."));
+    });
+  });
+}
+
+function speakWithBrowserFallback(text: string, options: SpeakOptions): Promise<void> {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    throw new Error("Browser speech synthesis is unavailable.");
+  }
+
+  return new Promise<void>((resolve, reject) => {
+    const utterance = new SpeechSynthesisUtterance(text);
+    currentSpeech = utterance;
+    utterance.rate = options.rate ?? 1;
+    utterance.pitch = options.pitch ?? 1;
+    utterance.volume = options.volume ?? 1;
+
+    const voices = window.speechSynthesis.getVoices();
+    const voice =
+      voices.find((candidate) => /en/i.test(candidate.lang) && /google|microsoft|natural/i.test(candidate.name)) ||
+      voices.find((candidate) => /en/i.test(candidate.lang)) ||
+      voices[0];
+    if (voice) utterance.voice = voice;
+
+    utterance.onstart = () => options.onStart?.();
+    utterance.onend = () => {
+      if (currentSpeech === utterance) currentSpeech = null;
+      options.onEnd?.();
+      resolve();
+    };
+    utterance.onerror = () => {
+      if (currentSpeech === utterance) currentSpeech = null;
+      reject(new Error("Browser speech synthesis failed."));
+    };
+
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+  });
+}
+
+function splitSpeechText(text: string, maxLength: number): string[] {
+  const chunks: string[] = [];
+  let remainder = text.trim();
+  while (remainder.length > maxLength) {
+    let splitAt = remainder.lastIndexOf(" ", maxLength);
+    if (splitAt < maxLength / 2) splitAt = maxLength;
+    chunks.push(remainder.slice(0, splitAt).trim());
+    remainder = remainder.slice(splitAt).trim();
+  }
+  if (remainder) chunks.push(remainder);
+  return chunks;
+}
+
+export async function speakText(text: string, options: SpeakOptions = {}): Promise<void> {
+  if (typeof window === "undefined" || !text.trim()) return;
+
+  stopSpeaking();
+  const chunks = splitSpeechText(text, 600);
+  for (let index = 0; index < chunks.length; index += 1) {
+    try {
+      const response = await fetch(`${API_BASE.replace(/\/$/, "")}/api/voice/speak`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: chunks[index] }),
+      });
+      if (!response.ok) {
+        throw new Error(`Speech service returned ${response.status}.`);
+      }
+      await playAudioBlob(await response.blob(), {
+        ...options,
+        onStart: index === 0 ? options.onStart : undefined,
+        onEnd: index === chunks.length - 1 ? options.onEnd : undefined,
+      });
+    } catch {
+      try {
+        await speakWithBrowserFallback(chunks.slice(index).join(" "), {
+          ...options,
+          onStart: index === 0 ? options.onStart : undefined,
+        });
+      } catch (error) {
+        const voiceError = error instanceof Error ? error : new Error("Speech playback failed.");
+        options.onError?.(voiceError);
+        throw voiceError;
+      }
+      return;
+    }
+  }
+}
+
+function getDayPart(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "morning";
+  if (hour < 18) return "afternoon";
+  return "evening";
+}
+
+export async function speakSafetyBriefing(
+  data: BriefingData,
+  options: SpeakOptions = {}
+): Promise<void> {
+  const text = [
+    `Good ${getDayPart()}. This is your LifeCheck safety briefing for ${data.city}.`,
+    `Current conditions are ${(data.overall?.verdict || "unknown").toLowerCase()}. ${data.overall?.summary || "Stay aware of local conditions."}`,
+    `Air quality: The Air Quality Index is ${data.air_quality?.aqi ?? "not available"}, rated ${data.air_quality?.level || "unknown"}. ${data.air_quality?.advice || ""}`,
+    `Weather: Temperature is ${data.weather?.temp_celsius ?? "not available"} degrees Celsius with ${data.weather?.condition || "current weather"}. ${data.weather?.advice || ""}`,
+    `Pollen: ${data.pollen?.level || "Unknown"} pollen levels detected. ${data.pollen?.advice || ""}`,
+    "Stay safe and check LifeCheck AI for updates.",
+  ].join(" ");
+  await speakText(text, options);
+}
+
+export { stopSpeaking };

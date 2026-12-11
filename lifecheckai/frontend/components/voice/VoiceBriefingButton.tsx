@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import { Volume2, VolumeX, Square, Loader2 } from "lucide-react";
 import type { SafetyData } from "@/types";
 import { showToast } from "@/components/ui/Toast";
-import { speakSafetyBriefing, stopSpeaking } from "@/lib/elevenlabs";
+import { speakSafetyBriefing, stopSpeaking } from "@/lib/voice";
 
 type AudioState = "idle" | "loading" | "playing" | "error";
 

@@ -33,7 +33,6 @@ from lifecheckai.backend.app.services.runtime_state import (
 from lifecheckai.backend.app.services.water_service import analyze_trend, get_state_data
 from lifecheckai.backend.app.services.weather_service import get_weather
 from lifecheckai.backend.app.utils.alerts import generate_alerts
-from lifecheckai.backend.app.utils.predict import predict_aqi
 from lifecheckai.backend.app.utils.rules import (
     air_safety,
     overall_safety,
@@ -42,6 +41,17 @@ from lifecheckai.backend.app.utils.rules import (
 )
 
 router = APIRouter(prefix="/api", tags=["Safety"])
+
+
+def _predict_aqi(history: list[int | float]) -> str:
+    if len(history) < 2:
+        return "Unknown"
+
+    if history[-1] > history[-2]:
+        return "Increasing pollution"
+
+    return "Stable"
+
 
 def _robust_save(city_key: str, data: dict) -> bool:
     if save_city_data(city_key, data):
@@ -278,7 +288,7 @@ def _build_snapshot(
     water = Water(**water_summary) if water_summary else None
 
     history = record_aqi(city, air.aqi)
-    prediction = predict_aqi(history)
+    prediction = _predict_aqi(history)
 
     alert_seed = {
         "city": city,

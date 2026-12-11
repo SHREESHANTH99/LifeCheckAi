@@ -11,7 +11,7 @@ import { useVoiceSettings } from '@/app/context/VoiceContext';
 import { useChatVoiceMode } from '@/hooks/useChatVoiceMode';
 import { VoiceWaveform } from '@/components/voice/VoiceWaveform';
 import { VolumeX } from 'lucide-react';
-import { speakText, stopSpeaking } from '@/lib/elevenlabs';
+import { speakText, stopSpeaking } from '@/lib/voice';
 import { Card } from '@/components/ui/Card';
 
 interface SafetyData {

@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useVoiceSettings } from "@/app/context/VoiceContext";
-import { speakText, stopSpeaking as stopAllSpeech } from "@/lib/elevenlabs";
-import { type AudioAnalyzerState } from "@/lib/elevenlabs-voice";
+import { speakText, stopSpeaking as stopAllSpeech, type AudioAnalyzerState } from "@/lib/voice";
 
 /**
  * Hook for managing chat voice mode

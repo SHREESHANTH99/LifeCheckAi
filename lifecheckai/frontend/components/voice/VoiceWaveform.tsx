@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { AudioAnalyzerState } from "@/lib/elevenlabs-voice";
+import { AudioAnalyzerState } from "@/lib/voice";
 
 interface VoiceWaveformProps {
   analyticsData?: AudioAnalyzerState;

@@ -1,166 +1,186 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
+from collections.abc import AsyncIterator
 
-import google.generativeai as genai
-import requests
+import httpx
+from google import genai
+from google.genai import types
 
 from lifecheckai.backend.app.config import (
     DEEPSEEK_API_KEY,
+    DEEPSEEK_BASE_URL,
     DEEPSEEK_MODEL,
     GEMINI_API_KEY,
+    GEMINI_FALLBACK_MODEL,
     GEMINI_MODEL,
-    GOOGLE_API_KEY,
     GROQ_API_KEY,
+    GROQ_BASE_URL,
     GROQ_MODEL,
 )
 
-LAST_PROVIDER_ERRORS: dict[str, str | None] = {"gemini": None, "groq": None, "deepseek": None}
-LAST_LLM_PROVIDER: str | None = None
-
-MODEL_CANDIDATES = [
-    GEMINI_MODEL,
-    "gemini-1.5-flash",
-    "gemini-1.5-pro",
-]
-
-KEY_CANDIDATES = [
-    GEMINI_API_KEY,
-    GOOGLE_API_KEY,
-]
+logger = logging.getLogger(__name__)
 
 
-def generate_response(prompt: str) -> dict | None:
-    global LAST_PROVIDER_ERRORS
-    global LAST_LLM_PROVIDER
-    LAST_PROVIDER_ERRORS = {"gemini": None, "groq": None, "deepseek": None}
-    LAST_LLM_PROVIDER = None
+async def _stream_gemini(model: str, prompt: str) -> AsyncIterator[str]:
+    if not GEMINI_API_KEY:
+        raise RuntimeError("Gemini API key is not configured.")
 
-    key_candidates = [key for key in _unique_key_candidates(KEY_CANDIDATES)]
-    if key_candidates:
-        print("[GEMINI] CALLING GEMINI...")
-        for key_index, api_key in enumerate(key_candidates, start=1):
-            genai.configure(api_key=api_key)
-            for model_name in _unique_model_candidates(MODEL_CANDIDATES):
-                try:
-                    model = genai.GenerativeModel(model_name=model_name)
-                    response = model.generate_content(
-                        prompt,
-                        generation_config={
-                            "temperature": 0.9,
-                            "top_p": 0.95,
-                        },
-                    )
-
-                    text = _extract_text(response)
-                    if not text:
-                        print(f"[GEMINI WARN] Empty response text for model {model_name} (key#{key_index})")
-                        continue
-
-                    parsed = _parse_json_object(text)
-                    if parsed is None:
-                        print(f"[GEMINI WARN] Invalid JSON payload from model {model_name} (key#{key_index})")
-                        continue
-
-                    print(f"[GEMINI] RESPONSE RECEIVED via {model_name} (key#{key_index})")
-                    LAST_LLM_PROVIDER = "gemini"
-                    return parsed
-                except Exception as exc:
-                    LAST_PROVIDER_ERRORS["gemini"] = f"key#{key_index} model={model_name}: {exc}"
-                    print(f"[GEMINI ERROR] {LAST_PROVIDER_ERRORS['gemini']}")
-                    continue
-    else:
-        LAST_PROVIDER_ERRORS["gemini"] = "Missing GEMINI_API_KEY"
-        print(f"[GEMINI ERROR] {LAST_PROVIDER_ERRORS['gemini']}")
-
-    groq_result = _generate_with_openai_compatible(
-        provider="groq",
-        api_key=GROQ_API_KEY,
-        model_name=GROQ_MODEL,
-        endpoint="https://api.groq.com/openai/v1/chat/completions",
-        prompt=prompt,
-    )
-    if groq_result is not None:
-        LAST_LLM_PROVIDER = "groq"
-        return groq_result
-
-    deepseek_result = _generate_with_openai_compatible(
-        provider="deepseek",
-        api_key=DEEPSEEK_API_KEY,
-        model_name=DEEPSEEK_MODEL,
-        endpoint="https://api.deepseek.com/v1/chat/completions",
-        prompt=prompt,
-    )
-    if deepseek_result is not None:
-        LAST_LLM_PROVIDER = "deepseek"
-        return deepseek_result
-
-    return None
-
-
-def get_last_provider_errors() -> dict[str, str | None]:
-    return LAST_PROVIDER_ERRORS
-
-
-def get_last_llm_provider() -> str | None:
-    return LAST_LLM_PROVIDER
-
-
-def _extract_text(payload: object) -> str | None:
-    if payload is None:
-        return None
-
-    text = getattr(payload, "text", None)
-    if isinstance(text, str) and text.strip():
-        return text
-
-    candidates = getattr(payload, "candidates", None)
-    if not candidates:
-        return None
-
+    client = genai.Client(api_key=GEMINI_API_KEY)
     try:
-        parts = candidates[0].content.parts
-    except Exception:
-        return None
-
-    if not parts:
-        return None
-
-    part_text = getattr(parts[0], "text", None)
-    if isinstance(part_text, str) and part_text.strip():
-        return part_text
-
-    return None
-
-
-def _unique_model_candidates(candidates: list[str]) -> list[str]:
-    seen: set[str] = set()
-    ordered: list[str] = []
-    for model_name in candidates:
-        name = (model_name or "").strip()
-        if not name or name in seen:
-            continue
-        seen.add(name)
-        ordered.append(name)
-    return ordered
+        stream = await client.aio.models.generate_content_stream(
+            model=model,
+            contents=prompt,
+            config=types.GenerateContentConfig(temperature=0.7, top_p=0.9),
+        )
+        async for response in stream:
+            text = response.text
+            if text:
+                yield text
+    finally:
+        await client.aio.aclose()
 
 
-def _unique_key_candidates(candidates: list[str | None]) -> list[str]:
-    seen: set[str] = set()
-    ordered: list[str] = []
-    for api_key in candidates:
-        key = (api_key or "").strip()
-        if not key or key in seen:
-            continue
-        seen.add(key)
-        ordered.append(key)
-    return ordered
+async def _stream_openai_compatible(
+    *,
+    api_key: str | None,
+    base_url: str,
+    model: str,
+    prompt: str,
+) -> AsyncIterator[str]:
+    if not api_key:
+        raise RuntimeError("Provider API key is not configured.")
+
+    async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=10.0)) as client:
+        async with client.stream(
+            "POST",
+            f"{base_url.rstrip('/')}/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json={
+                "model": model,
+                "temperature": 0.7,
+                "top_p": 0.9,
+                "stream": True,
+                "messages": [
+                    {"role": "system", "content": "Follow the user instructions and respond accurately."},
+                    {"role": "user", "content": prompt},
+                ],
+            },
+        ) as response:
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if not data or data == "[DONE]":
+                    continue
+                payload = json.loads(data)
+                choices = payload.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta") or {}
+                content = delta.get("content")
+                if isinstance(content, str) and content:
+                    yield content
+                elif isinstance(content, list):
+                    for part in content:
+                        text = part.get("text") if isinstance(part, dict) else None
+                        if text:
+                            yield text
+
+
+def _deterministic_template(prompt: str) -> str:
+    if "contamination_causes" in prompt.lower():
+        return json.dumps(
+            {
+                "summary": "AI analysis providers are unavailable. The available measurements should be confirmed with a current accredited laboratory test.",
+                "contamination_causes": [],
+                "health_risks": ["The health significance cannot be determined reliably without verified measurements and local context."],
+                "remediation": ["Use a verified safe water source until the measurements have been reviewed."],
+                "regional_factors": "No regional cause is inferred because an analysis provider was unavailable.",
+            }
+        )
+
+    if "streaming response format" in prompt.lower():
+        return (
+            "AI providers are temporarily unavailable. Review the displayed environmental measurements "
+            "and follow the listed safety guidance; try again for a generated explanation."
+        )
+
+    return json.dumps(
+        {
+            "summary": "AI providers are temporarily unavailable. Use the current environmental measurements and their rule-based safety guidance.",
+            "air": "Air-quality guidance is based on the latest available snapshot.",
+            "weather": "Weather guidance is based on the latest available snapshot.",
+            "water": "Water guidance depends on the available monitoring history.",
+            "action": "Try again later for an AI-generated explanation.",
+        }
+    )
+
+
+async def stream_response(prompt: str) -> AsyncIterator[dict[str, str]]:
+    providers = [
+        ("gemini", GEMINI_MODEL, lambda: _stream_gemini(GEMINI_MODEL, prompt)),
+        (
+            "gemini",
+            GEMINI_FALLBACK_MODEL,
+            lambda: _stream_gemini(GEMINI_FALLBACK_MODEL, prompt),
+        ),
+        (
+            "groq",
+            GROQ_MODEL,
+            lambda: _stream_openai_compatible(
+                api_key=GROQ_API_KEY,
+                base_url=GROQ_BASE_URL,
+                model=GROQ_MODEL,
+                prompt=prompt,
+            ),
+        ),
+        (
+            "deepseek",
+            DEEPSEEK_MODEL,
+            lambda: _stream_openai_compatible(
+                api_key=DEEPSEEK_API_KEY,
+                base_url=DEEPSEEK_BASE_URL,
+                model=DEEPSEEK_MODEL,
+                prompt=prompt,
+            ),
+        ),
+    ]
+    for provider, model, stream_factory in providers:
+        emitted = False
+        try:
+            async for text in stream_factory():
+                if text:
+                    emitted = True
+                    yield {"type": "chunk", "provider": provider, "text": text}
+            if emitted:
+                return
+            logger.warning("LLM provider %s model %s returned no text.", provider, model)
+        except Exception as exc:
+            logger.warning(
+                "LLM provider %s model %s failed: %s",
+                provider,
+                model,
+                exc,
+            )
+            if emitted:
+                yield {"type": "reset", "provider": provider}
+
+    template = _deterministic_template(prompt)
+    for index in range(0, len(template), 32):
+        yield {
+            "type": "chunk",
+            "provider": "fallback",
+            "text": template[index : index + 32],
+        }
 
 
 def _parse_json_object(raw_text: str) -> dict | None:
     cleaned = raw_text.strip()
-
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
         cleaned = re.sub(r"\s*```$", "", cleaned)
@@ -169,144 +189,57 @@ def _parse_json_object(raw_text: str) -> dict | None:
         parsed = json.loads(cleaned)
         return parsed if isinstance(parsed, dict) else None
     except json.JSONDecodeError:
-        pass
-
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        return None
-
-    try:
-        parsed = json.loads(cleaned[start : end + 1])
-    except json.JSONDecodeError:
-        return None
-
-    return parsed if isinstance(parsed, dict) else None
-
-
-def _flatten_json_sections(data: dict) -> dict:
-    """Convert nested objects (from Groq/DeepSeek) into flat strings (required by normalize_sections)."""
-    if not isinstance(data, dict):
-        return data
-    
-    flattened = {}
-    for key, value in data.items():
-        if isinstance(value, str):
-            flattened[key] = value
-        elif isinstance(value, dict):
-            # Convert dict to readable string
-            parts = []
-            for k,v in value.items():
-                if isinstance(v, (int, float)):
-                    parts.append(f"{k}: {v}")
-                else:
-                    parts.append(f"{k}: {v}")
-            flattened[key] = ", ".join(parts) if parts else str(value)
-        elif isinstance(value, list):
-            flattened[key] = ", ".join(str(v) for v in value)
-        else:
-            flattened[key] = str(value)
-    
-    return flattened
-
-
-def _generate_with_openai_compatible(
-    provider: str,
-    api_key: str | None,
-    model_name: str,
-    endpoint: str,
-    prompt: str,
-) -> dict | None:
-    global LAST_PROVIDER_ERRORS
-
-    key = (api_key or "").strip()
-    if not key:
-        LAST_PROVIDER_ERRORS[provider] = "missing API key"
-        print(f"[{provider.upper()} WARN] missing API key")
-        return None
-
-    try:
-        response = requests.post(
-            endpoint,
-            headers={
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": model_name,
-                "temperature": 0.9,
-                "top_p": 0.95,
-                "messages": [
-                    {
-                        "role": "system",
-                        "content": "Return valid JSON only.",
-                    },
-                    {
-                        "role": "user",
-                        "content": prompt,
-                    },
-                ],
-            },
-            timeout=20,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        content = (
-            payload.get("choices", [{}])[0]
-            .get("message", {})
-            .get("content", "")
-        )
-
-        parsed = _parse_json_object(content)
-        if parsed is None:
-            LAST_PROVIDER_ERRORS[provider] = "non-JSON response"
-            print(f"[{provider.upper()} WARN] non-JSON response")
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start < 0 or end <= start:
             return None
-
-        # Flatten nested objects for consistency with normalize_sections expectations
-        flattened = _flatten_json_sections(parsed)
-        print(f"[{provider.upper()}] Parsed response: {flattened}")
-        return flattened
-    except requests.exceptions.HTTPError as exc:
         try:
-            error_detail = exc.response.json()
-            error_msg = error_detail.get("error", {}).get("message", str(exc))
-        except:
-            error_msg = str(exc)
-        LAST_PROVIDER_ERRORS[provider] = f"model={model_name}: {exc.response.status_code} - {error_msg}"
-        print(f"[{provider.upper()} ERROR] Status {exc.response.status_code}: {error_msg}")
-        return None
-    except Exception as exc:
-        LAST_PROVIDER_ERRORS[provider] = f"model={model_name}: {exc}"
-        print(f"[{provider.upper()} ERROR] {exc}")
-        return None
+            parsed = json.loads(cleaned[start : end + 1])
+        except json.JSONDecodeError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
+
+
+async def generate_response_async(prompt: str) -> tuple[dict | None, str | None]:
+    text = ""
+    provider: str | None = None
+    async for event in stream_response(prompt):
+        if event["type"] == "reset":
+            text = ""
+            continue
+        text += event["text"]
+        provider = event["provider"]
+    return _parse_json_object(text), provider
+
+
+def generate_response(prompt: str) -> dict | None:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        result, _ = asyncio.run(generate_response_async(prompt))
+        return result
+    raise RuntimeError("Use generate_response_async inside an active event loop.")
 
 
 def analyze_water_quality(state: str, params: dict, violations: list) -> dict | None:
-    """Ask Gemini to analyze water quality and explain contamination reasons."""
-    violations_text = "\n".join(
-        f"- {v['param']}: {v['value']} (limit: {v['limit']})" for v in violations
-    ) if violations else "No BIS limit violations detected."
-
-    params_text = "\n".join(
-        f"- {k}: {v}" for k, v in params.items() if v is not None
+    violations_text = (
+        "\n".join(
+            f"- {violation['param']}: {violation['value']} (limit: {violation['limit']})"
+            for violation in violations
+        )
+        if violations
+        else "No BIS limit violations detected."
     )
-
+    params_text = "\n".join(
+        f"- {name}: {value}" for name, value in params.items() if value is not None
+    )
     prompt = f"""Analyze the groundwater quality for {state}, India.
 
-Water quality parameters (averaged from monitoring stations):
+Water quality parameters:
 {params_text}
 
 BIS IS 10500:2012 violations:
 {violations_text}
 
-Respond in JSON with these fields:
-{{
-  "summary": "2-3 sentence summary of water quality status",
-  "contamination_causes": ["list of likely contamination causes based on the parameters and region"],
-  "health_risks": ["list of specific health risks from the detected contaminants"],
-  "remediation": ["list of recommended remediation/treatment methods"],
-  "regional_factors": "Brief explanation of geological/industrial factors in {state} affecting water quality"
-}}"""
-
+Return JSON with summary, contamination_causes, health_risks, remediation, and regional_factors."""
     return generate_response(prompt)
