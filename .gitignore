@@ -59,3 +59,6 @@ lifecheck-sbt/**/target/
 lifecheckai/backend/data/raw/
 
 lifecheckai/backend/data/raw/
+
+pytest-cache-files-*/
+.pytest_cache/

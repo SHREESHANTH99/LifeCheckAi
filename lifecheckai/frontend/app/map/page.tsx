@@ -6,7 +6,7 @@ import { useSafetyData } from "@/app/hooks/useSafetyData";
 import { SearchBar } from "@/components/ui/SearchBar";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Card } from "@/components/ui/Card";
-import { Wind, Thermometer, ArrowRight, MapPin, RefreshCw, Radar, ShieldAlert, Layers3, Eye, EyeOff, AlertTriangle, Menu, PanelLeftClose, X } from "lucide-react";
+import { Wind, Thermometer, ArrowRight, MapPin, RefreshCw, Radar, ShieldAlert, Layers3, Eye, EyeOff, AlertTriangle, Menu, PanelLeftClose, X, Flame } from "lucide-react";
 import Link from "next/link";
 import { INDIAN_STATE_LOCATIONS } from "@/lib/indiaLocations";
 import { useRealtime } from "@/hooks/useRealtime";
@@ -56,6 +56,15 @@ interface SuggestedLocation {
 
 interface LocationSuggestionResponse {
   suggestions?: SuggestedLocation[];
+}
+
+interface FireDetection {
+  latitude: number;
+  longitude: number;
+  frp: number;
+  confidence: string;
+  acq_date: string;
+  acq_time: string;
 }
 
 interface GoogleLatLng {
@@ -210,6 +219,9 @@ export default function MapPage() {
   const [mapCenter, setMapCenter] = useState({ lat: 20.5937, lon: 78.9629 });
   const [mapZoom, setMapZoom] = useState(5);
   const [showZones, setShowZones] = useState(true);
+  const [showFires, setShowFires] = useState(false);
+  const [fireStatus, setFireStatus] = useState("");
+  const [mapReady, setMapReady] = useState(false);
   const [mapInitError, setMapInitError] = useState<string | null>(null);
   const [crowdModalOpen, setCrowdModalOpen] = useState(false);
   const mapHolderRef = useRef<HTMLDivElement | null>(null);
@@ -331,8 +343,9 @@ export default function MapPage() {
 
     loadGoogleMapsApi(apiKey)
       .then((googleApi) => {
+        if (!mapHolderRef.current || mapInstanceRef.current) return;
         mapApiRef.current = googleApi;
-        const instance = new googleApi.maps.Map(mapHolderRef.current as HTMLElement, {
+        const instance = new googleApi.maps.Map(mapHolderRef.current, {
           center: { lat: mapCenter.lat, lng: mapCenter.lon },
           zoom: mapZoom,
           mapTypeId: "roadmap",
@@ -368,6 +381,7 @@ export default function MapPage() {
 ],
         });
         mapInstanceRef.current = instance;
+        setMapReady(true);
         setMapInitError(null);
       })
       .catch((err) => {
@@ -459,7 +473,56 @@ export default function MapPage() {
 
       zoneOverlaysRef.current.push(circleOuter, circleMiddle, circleInner, marker);
     });
-  }, [monitoredCities, showZones]);
+  }, [monitoredCities, showZones, mapReady]);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const google = mapApiRef.current;
+    if (!showFires || !mapReady || !map || !google) return;
+
+    const controller = new AbortController();
+    const markers: GoogleOverlayInstance[] = [];
+    const query = new URLSearchParams({
+      lat: String(mapCenter.lat), lon: String(mapCenter.lon), radius_km: "300",
+    });
+    setFireStatus("Loading NASA FIRMS detections…");
+
+    const load = async () => {
+      try {
+        const response = await fetch(`${API_BASE}/api/hazards/fires?${query}`, { signal: controller.signal });
+        if (!response.ok) throw new Error("Fire detections unavailable");
+        const result: { fires: FireDetection[] } = await response.json();
+        if (controller.signal.aborted) return;
+        result.fires.forEach((fire) => {
+          markers.push(new google.maps.Marker({
+            map,
+            position: { lat: fire.latitude, lng: fire.longitude },
+            title: `NASA FIRMS · ${fire.frp} MW · ${fire.acq_date} ${fire.acq_time.slice(0, 2)}:${fire.acq_time.slice(2)} UTC`,
+            icon: {
+              path: google.maps.SymbolPath.CIRCLE,
+              scale: 5,
+              fillColor: "#f97316",
+              fillOpacity: 1,
+              strokeColor: "#fff7ed",
+              strokeWeight: 1,
+            },
+            zIndex: 30,
+          }));
+        });
+        setFireStatus(result.fires.length
+          ? `${result.fires.length} NASA FIRMS detections within 300 km`
+          : "No NASA FIRMS detections returned for this area.");
+      } catch {
+        if (!controller.signal.aborted) setFireStatus("NASA FIRMS detections unavailable.");
+      }
+    };
+    void load();
+
+    return () => {
+      controller.abort();
+      markers.forEach((marker) => marker.setMap(null));
+    };
+  }, [showFires, mapReady, mapCenter.lat, mapCenter.lon]);
 
   const handleCityClick = useCallback(
     (cityItem: MonitoredCity) => {
@@ -645,6 +708,16 @@ export default function MapPage() {
               >
                 <Radar size={12} /> Toggle Zones
             </button>
+            <button
+              type="button"
+              aria-pressed={showFires}
+              disabled={!mapReady}
+              onClick={() => setShowFires((visible) => !visible)}
+              className="mt-2 w-full flex items-center justify-center gap-2 rounded-lg bg-bg-card py-2 text-xs text-text-secondary hover:text-text-primary cursor-pointer border border-border-default disabled:opacity-50"
+            >
+              <Flame size={14} className="text-orange-400" /> {showFires ? "Hide fire detections" : "Show fire detections"}
+            </button>
+            {showFires && <p role="status" className="mt-2 text-xs text-text-muted">{fireStatus}</p>}
           </div>
         </Card>
       </motion.div>

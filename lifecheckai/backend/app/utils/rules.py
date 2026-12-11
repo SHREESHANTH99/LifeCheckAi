@@ -2,7 +2,13 @@
 # AIR QUALITY RULES
 # ─────────────────────────────────────────
 
-from math import isnan
+from math import asin, cos, isnan, radians, sin, sqrt
+
+
+def haversine_km(lat: float, lon: float, other_lat: float, other_lon: float) -> float:
+    lat, lon, other_lat, other_lon = map(radians, (lat, lon, other_lat, other_lon))
+    distance = sin((other_lat - lat) / 2) ** 2 + cos(lat) * cos(other_lat) * sin((other_lon - lon) / 2) ** 2
+    return 6371.0088 * 2 * asin(sqrt(min(1.0, distance)))
 
 
 def air_safety(aqi: int | None) -> dict:

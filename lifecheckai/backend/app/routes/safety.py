@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -21,9 +22,11 @@ from lifecheckai.backend.app.services.db_service import (
     save_city_data,
 )
 import time
+from lifecheckai.backend.app.services.firms_service import get_nearby_fires
 from lifecheckai.backend.app.services.maps_service import get_coordinates
 from lifecheckai.backend.app.services.maps_service import get_place_from_coordinates
 from lifecheckai.backend.app.services.maps_service import suggest_locations
+from lifecheckai.backend.app.services.open_meteo_service import get_forecast
 from lifecheckai.backend.app.services.pollen_service import get_pollen
 from lifecheckai.backend.app.services.runtime_state import (
     record_alerts,
@@ -195,6 +198,27 @@ def location_suggestions(
         "count": len(suggestions),
         "suggestions": suggestions,
     }
+
+
+@router.get("/forecast")
+def forecast(
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+    profile: Literal["general"] = "general",
+):
+    result = get_forecast(lat, lon, profile)
+    if result is None:
+        raise HTTPException(status_code=502, detail="Environmental forecast unavailable")
+    return result
+
+
+@router.get("/hazards/fires")
+def nearby_fires(
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+    radius_km: float = Query(300, gt=0),
+):
+    return {"source": "NASA FIRMS", "fires": get_nearby_fires(lat, lon, radius_km)}
 
 
 def _is_v2_snapshot(snapshot: dict) -> bool:

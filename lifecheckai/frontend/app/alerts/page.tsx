@@ -26,6 +26,26 @@ import {
 import type { AlertItem } from "@/types";
 
 const ALERTS_READ_KEY = "lifecheck_alerts_read_ids";
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000";
+
+type AlertSource = "NDMA SACHET" | "Live Monitor";
+type TimelineAlert = AlertItem & { source?: AlertSource };
+
+interface FeedAlert {
+  id: string | null;
+  source: AlertSource;
+  type: string;
+  level: string;
+  title: string | null;
+  message: string;
+  city: string | null;
+  timestamp: string | null;
+}
+
+function AlertSourceBadge({ source = "Live Monitor" }: { source?: AlertSource }) {
+  const color = source === "NDMA SACHET" ? "text-accent-primary border-accent-primary/30" : "text-text-muted border-white/10";
+  return <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${color}`}>{source}</span>;
+}
 
 const categories = [
   { key: "all", label: "All", icon: <Filter size={14} /> },
@@ -155,7 +175,8 @@ export default function AlertsPage() {
   const { search, loading } = useSafetyData();
   const { watcherCount, sharedAlerts } = useSharedCityState(state.safetyData?.city);
   const [activeFilter, setActiveFilter] = useState("all");
-  const [selectedAlert, setSelectedAlert] = useState<AlertItem | null>(null);
+  const [selectedAlert, setSelectedAlert] = useState<TimelineAlert | null>(null);
+  const [officialAlerts, setOfficialAlerts] = useState<TimelineAlert[]>([]);
   const [readAlertIds, setReadAlertIds] = useState<string[]>(() => {
     if (typeof window === "undefined") return [];
     try {
@@ -168,8 +189,41 @@ export default function AlertsPage() {
     }
   });
 
-  // Generate alerts from current safety data
-  const alerts = useMemo(() => generateAlerts(state.safetyData), [state.safetyData]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = async () => {
+      try {
+        const response = await fetch(`${API_BASE}/api/alerts/live`, { signal: controller.signal });
+        if (!response.ok) return;
+        const feed: { active: FeedAlert[] } = await response.json();
+        if (controller.signal.aborted) return;
+        setOfficialAlerts(feed.active.filter((alert) => alert.source === "NDMA SACHET").map((alert) => ({
+          id: `sachet-${alert.id ?? `${alert.timestamp}-${alert.message}`}`,
+          source: "NDMA SACHET",
+          city: alert.city || "India",
+          category: alert.type === "air" ? "air" : "weather",
+          severity: alert.level === "critical" || alert.level === "high" ? "UNSAFE" : "CAUTION",
+          title: alert.title || alert.message,
+          description: alert.message,
+          timestamp: alert.timestamp ? new Date(alert.timestamp) : undefined,
+        })));
+      } catch {
+        if (!controller.signal.aborted) setOfficialAlerts([]);
+      }
+    };
+
+    void refresh();
+    const timer = window.setInterval(refresh, 600_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const alerts = useMemo<TimelineAlert[]>(
+    () => [...officialAlerts, ...generateAlerts(state.safetyData)],
+    [officialAlerts, state.safetyData],
+  );
 
   const filteredAlerts = useMemo(
     () => (activeFilter === "all" ? alerts : alerts.filter((a) => a.category === activeFilter)),
@@ -342,8 +396,8 @@ export default function AlertsPage() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-[10px] text-accent-primary font-bold uppercase tracking-wider mb-1">{item.category} Vector</p>
-                        <p className="text-sm text-white font-semibold line-clamp-1">{item.title}</p>
+                        <AlertSourceBadge source={item.source} />
+                        <p className="text-sm text-white font-semibold line-clamp-1 mt-1">{item.title}</p>
                       </div>
                       {unread && <span className="w-2 h-2 rounded-full bg-accent-primary shadow-[0_0_8px_rgba(255,255,255,0.8)] shrink-0 mt-1" />}
                     </div>
@@ -374,7 +428,7 @@ export default function AlertsPage() {
         </div>
 
         {/* Alerts Timeline Feed */}
-        {loading ? (
+        {loading && filteredAlerts.length === 0 ? (
           <div className="flex flex-col gap-6">
             {[1, 2, 3].map((i) => (
               <SkeletonBase key={i} className="h-32 border border-white/5 opacity-50" />
@@ -414,7 +468,11 @@ export default function AlertsPage() {
                      <div className="flex flex-col items-center pt-3 shrink-0">
                         <div className={`w-20 h-20 sm:w-16 sm:h-16 rounded-full glass border ${style.timelineBadge} flex flex-col items-center justify-center transition-transform group-hover:scale-110`}>
                            <IconComp size={20} className={style.iconColor} />
-                           <span className="text-[9px] uppercase font-bold tracking-widest mt-1 opacity-70">Now</span>
+                           <span className="text-[9px] uppercase font-bold tracking-widest mt-1 opacity-70">
+                             {alert.source === "NDMA SACHET"
+                               ? alert.timestamp && new Date(alert.timestamp).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })
+                               : "Now"}
+                           </span>
                         </div>
                      </div>
 
@@ -428,7 +486,8 @@ export default function AlertsPage() {
                      >
                        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                            <div className="flex-1">
-                               <div className="flex items-center gap-2 mb-2">
+                               <div className="flex flex-wrap items-center gap-2 mb-2">
+                                  <AlertSourceBadge source={alert.source} />
                                   <span className="px-2 py-0.5 rounded mr-2 bg-black/20 border border-white/5 text-[10px] uppercase tracking-wider text-text-muted font-bold">
                                       {alert.city}
                                   </span>
@@ -475,7 +534,7 @@ export default function AlertsPage() {
                         <MapPin size={18} className="text-accent-primary" />
                      </div>
                      <div>
-                        <p className="text-[10px] uppercase tracking-widest text-accent-violet font-bold mb-0.5">Emergency Dispatch</p>
+                        <AlertSourceBadge source={selectedAlert.source} />
                         <h3 className="text-lg font-bold text-white leading-tight">{selectedAlert.title}</h3>
                      </div>
                   </div>

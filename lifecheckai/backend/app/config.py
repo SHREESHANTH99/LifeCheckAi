@@ -6,6 +6,11 @@ ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
+OPENAQ_API_KEY = os.getenv("OPENAQ_API_KEY")
+NASA_FIRMS_MAP_KEY = os.getenv("NASA_FIRMS_MAP_KEY")
+SACHET_RSS_URL = os.getenv(
+    "SACHET_RSS_URL", "https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml"
+)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or GOOGLE_API_KEY
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
 GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
