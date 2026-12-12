@@ -38,7 +38,7 @@ CHEMICAL = {
     "magnesium": ("magnesium", "mg"),
     "iron": ("iron", "fe"),
     "arsenic": ("arsenic", "as"),
-    "uranium": ("uranium", "u"),
+    "uranium_raw_ug_l": ("uranium", "u"),
     "manganese": ("manganese", "mn"),
 }
 PHYSICAL = {
@@ -79,6 +79,21 @@ DISTRICT_ALIASES = {
 METRICS = ("latest_gwl_m", "mean_gwl_m", "gwl_obs_count", "gwl_depletion_slope_m_per_yr")
 STATION_POINT = ["station_key", "lat", "lon"]
 PARAMETERS = [*CHEMICAL, *PHYSICAL]
+CHEMICAL_RANGES = {
+    "ph": (3, 12),
+    "ec": (0, 100_000),
+    "tds": (0, 100_000),
+    "hardness": (0, 25_000),
+    "chloride": (0, 50_000),
+    "sulphate": (0, 25_000),
+    "alkalinity": (0, 10_000),
+    "calcium": (0, 10_000),
+    "magnesium": (0, 10_000),
+    "iron": (0, 100),
+    "arsenic": (0, 10),
+    "uranium_raw_ug_l": (0, 5_000),
+}
+HISTORICAL_LEVEL_FIELDS = ["latest_gwl_m", "gwl_depletion_slope_m_per_yr"]
 RAIN_FIELDS = ["cumulative_actual_mm", "cumulative_normal_mm", "rainfall_departure_pct"]
 
 
@@ -186,7 +201,7 @@ def station_rows(frame, require_coordinates=True):
 
 
 def clean_chemistry():
-    required = {*IDENTITY, "ph", "nitrate", "uranium"}
+    required = {*IDENTITY, "ph", "nitrate", "uranium_raw_ug_l"}
     raw, headers = read_collection("cgwb_chemical", IDENTITY | CHEMICAL, required)
     raw_count = len(raw)
     clean = station_rows(raw)
@@ -195,11 +210,16 @@ def clean_chemistry():
         raise ValueError("No valid CGWB chemical samples from 2010 onward")
     for param in CHEMICAL:
         values = number(clean[param])
-        clean[param] = values.where(values.between(0, 14) if param == "ph" else values.ge(0))
+        bounds = CHEMICAL_RANGES.get(param)
+        valid = values.ge(0) if bounds is None else values.between(
+            *bounds, inclusive="right" if param in {"ec", "tds"} else "both",
+        )
+        clean[param] = values.where(valid)
     clean["year"] = clean["sample_date"].dt.year.astype("int16")
     clean["month"] = clean["sample_date"].dt.month.astype("int8")
-    for parameter in ("nitrate", "uranium"):
+    for parameter in ("nitrate", "uranium_raw_ug_l"):
         print(f"Source {parameter} header(s): {', '.join(sorted(headers[parameter]))}")
+    print("Uranium values are retained verbatim. The raw µg/L field name denotes an inferred scale, pending unit verification.")
     return clean, raw_count
 
 
@@ -215,7 +235,7 @@ def add_physical(panel):
     return panel.merge(daily, on=keys, how="left", validate="many_to_one")
 
 
-def level_summary():
+def daily_levels():
     raw, _ = read_collection("cgwb_levels", IDENTITY | GROUNDWATER_LEVEL, {*IDENTITY, "gwl"})
     clean = station_rows(raw)
     clean["gwl"] = number(clean["gwl"])
@@ -228,6 +248,10 @@ def level_summary():
     daily["time_years"] = (daily["sample_date"] - pd.Timestamp("2021-01-01")).dt.days / 365.25
     daily["time_squared"] = daily["time_years"] ** 2
     daily["time_level"] = daily["time_years"] * daily["gwl"]
+    return daily
+
+
+def level_summary(daily):
     summary = daily.groupby("station_key", as_index=False).agg(
         state_key=("state_key", "last"), district_key=("district_key", "last"),
         lat=("lat", "last"), lon=("lon", "last"),
@@ -269,6 +293,27 @@ def add_levels(stations, wells):
         [matched, fallback], ["station_25km", "district_fallback"], default="missing",
     )
     return stations
+
+
+def add_historical_levels(panel, daily):
+    measured_years = daily["sample_date"].dt.year
+    parts = []
+    for year, rows in panel.groupby("year", sort=False):
+        known = daily.loc[measured_years.lt(year)]
+        if known.empty:
+            continue
+        points = rows[[*STATION_POINT, "state_key", "district_key"]].drop_duplicates(STATION_POINT)
+        historical = add_levels(points, level_summary(known))
+        historical = historical[[*STATION_POINT, *HISTORICAL_LEVEL_FIELDS]].copy()
+        historical["year"] = year
+        parts.append(historical)
+    names = {field: f"prior_year_{field}" for field in HISTORICAL_LEVEL_FIELDS}
+    if not parts:
+        return panel.assign(**dict.fromkeys(names.values(), np.nan))
+    return panel.merge(
+        pd.concat(parts, ignore_index=True).rename(columns=names),
+        on=[*STATION_POINT, "year"], how="left", validate="many_to_one",
+    )
 
 
 def read_polygons(path, fields):
@@ -409,6 +454,12 @@ def report(panel, latest, raw_count):
         rate = in_period[param].notna().mean()
         values = [series.min(), *series.quantile([0.50, 0.95, 0.99]), series.max()] if not series.empty else [np.nan] * 5
         print(f"{param} | {len(series):,} | {rate:.2%} | " + " | ".join(f"{value:.7g}" for value in values))
+    print("\n| Parameter | Min | p50 | p99 | Max |")
+    print("|---|---:|---:|---:|---:|")
+    for param in CHEMICAL_RANGES:
+        values = panel[param]
+        limits = [values.min(), *values.quantile([0.5, 0.99]), values.max()]
+        print(f"| {param} | " + " | ".join(f"{value:.7g}" for value in limits) + " |")
 
 
 def write_parquet(frame, path, size_limit_mb=None):
@@ -436,10 +487,12 @@ def main():
     panel = add_physical(panel)
     stations = panel[[*STATION_POINT, "state_key", "district_key"]].drop_duplicates(STATION_POINT).reset_index(drop=True)
     stations = add_geography(stations)
-    stations = add_levels(stations, level_summary())
+    daily = daily_levels()
+    stations = add_levels(stations, level_summary(daily))
     stations = add_rainfall(stations)
     spatial_fields = stations.drop(columns=["state_key", "district_key"])
     panel = panel.merge(spatial_fields, on=STATION_POINT, how="left", validate="many_to_one")
+    panel = add_historical_levels(panel, daily)
     panel = panel.drop(columns="station_name_key")
     latest = latest_index(panel)
     river = river_index()
