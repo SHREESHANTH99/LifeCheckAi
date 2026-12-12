@@ -57,8 +57,6 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
   onMemoryRemove,
   onMemoryClear,
   embedded = false,
-  isMobile = false,
-  onClose,
   activeTab,
 }) => {
   const [cityDraft, setCityDraft] = useState(currentCity || safetyData?.city || 'Delhi');

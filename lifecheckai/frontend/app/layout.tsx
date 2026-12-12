@@ -3,6 +3,7 @@ import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://life-check-ai.vercel.app"),
   title: "LifeCheck AI — Real-time Safety Intelligence",
   description:
     "Real-time air quality, weather safety, pollen levels, and AI-powered health alerts for any city. Stay safe with LifeCheck AI.",

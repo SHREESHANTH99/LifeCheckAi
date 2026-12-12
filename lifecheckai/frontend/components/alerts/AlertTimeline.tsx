@@ -20,20 +20,13 @@ export const AlertTimeline: React.FC<AlertTimelineProps> = ({ alerts = [] }) => 
     return { dot: 'bg-blue-500', line: 'border-blue-500/30', bg: 'bg-blue-500/10', text: 'text-blue-300' };
   };
 
-  const groupedByTime = alerts.reduce((acc, alert) => {
-    const hour = alert.time.split(':')[0];
-    if (!acc[hour]) acc[hour] = [];
-    acc[hour].push(alert);
-    return acc;
-  }, {} as Record<string, TimelineAlert[]>);
-
   return (
     <div className="space-y-4">
       {/* Timeline line */}
       <div className="relative">
         <div className="absolute left-5 top-0 bottom-0 w-0.5 bg-gradient-to-b from-gray-700/30 to-gray-900/30" />
 
-        {alerts.map((alert, idx) => {
+        {alerts.map((alert) => {
           const colors = getSeverityColor(alert.severity);
 
           return (

@@ -17,7 +17,5 @@ export const waterKeys = {
     [...waterKeys.all, "prediction", state.trim().toLowerCase(), stationId || "", location?.trim().toLowerCase() || ""] as const,
   trends: (state: string, stationId?: string, location?: string) =>
     [...waterKeys.all, "trends", state.trim().toLowerCase(), stationId || "", location?.trim().toLowerCase() || ""] as const,
-  nearby: (lat: number, lon: number) =>
-    [...waterKeys.all, "nearby", Number(lat.toFixed(4)), Number(lon.toFixed(4))] as const,
   metrics: () => [...waterKeys.all, "metrics"] as const,
 };

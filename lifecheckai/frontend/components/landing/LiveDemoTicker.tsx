@@ -14,8 +14,8 @@ interface LiveDemoTickerProps {
   interval?: number;
 }
 
-export const LiveDemoTicker: React.FC<LiveDemoTickerProps> = ({ autoplay = true, interval = 4000 }) => {
-  const [cities, setCities] = useState<CityLiveData[]>([
+export const LiveDemoTicker: React.FC<LiveDemoTickerProps> = ({ autoplay = true }) => {
+  const [cities] = useState<CityLiveData[]>([
     { name: 'Delhi', aqi: 187, status: 'UNSAFE', timestamp: 'Just now', trend: 'up' },
     { name: 'Mumbai', aqi: 112, status: 'MODERATE', timestamp: '2 min ago', trend: 'down' },
     { name: 'Bangalore', aqi: 89, status: 'MODERATE', timestamp: '3 min ago', trend: 'stable' },

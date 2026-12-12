@@ -5,7 +5,6 @@ import {
   getWaterStations,
   getWaterPrediction,
   getWaterTrends,
-  getWaterNearby,
   getWaterModelMetrics,
 } from "@/lib/api/water";
 
@@ -69,15 +68,6 @@ export function useWaterTrendsQuery(args: {
         location: args.location,
       }),
     enabled: isEnabled,
-    staleTime: 10 * 60 * 1000,
-  });
-}
-
-export function useWaterNearbyQuery(coords: { lat: number; lon: number } | null) {
-  return useQuery({
-    queryKey: coords ? waterKeys.nearby(coords.lat, coords.lon) : waterKeys.all,
-    queryFn: () => getWaterNearby(coords!.lat, coords!.lon),
-    enabled: Boolean(coords && typeof coords.lat === "number" && typeof coords.lon === "number"),
     staleTime: 10 * 60 * 1000,
   });
 }
