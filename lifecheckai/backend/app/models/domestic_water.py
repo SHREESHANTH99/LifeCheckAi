@@ -77,6 +77,15 @@ class ParameterForecast(ResponseModel):
     p10: float | None = None
     p90: float | None = None
     shap_drivers: list[ShapDriver] = Field(default_factory=list)
+    uncertainty_method: Literal["split_cqr", "empirical_residual"] | None = None
+    forecast_regime: Literal["monitored_residual", "spatial_rfsi", "persistence_fallback", "legacy_v2"] | None = None
+
+
+class ExceedanceProbability(ResponseModel):
+    probability: float = Field(ge=0, le=1)
+    threshold_mg_l: float = Field(gt=0)
+    label: str
+    evidence_mode: Literal["local_station", "nearby_station"]
 
 
 class UseCaseAssessment(ResponseModel):
@@ -134,6 +143,9 @@ class DomesticWaterImpactResponse(ResponseModel):
     hydrogeology: HydrogeologyContext
     readings: dict[Parameter, ParameterReading]
     forecasts: dict[Parameter, ParameterForecast]
+    exceedance_probabilities: dict[
+        Literal["hardness_gt_200", "tds_gt_500", "chloride_gt_250", "iron_gt_0_3"], ExceedanceProbability,
+    ] = Field(default_factory=dict)
     current_conditions: UseCaseAssessments
     future_outlook: UseCaseAssessments
     recommended_treatment: list[TreatmentRecommendation]

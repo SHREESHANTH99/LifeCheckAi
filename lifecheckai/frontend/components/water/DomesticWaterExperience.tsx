@@ -116,6 +116,29 @@ export function DomesticWaterExperience({ initialCity }: { initialCity: string }
           )}
           <DomesticWaterProvenance report={visible.report} />
           <HouseholdImpact report={visible.report} />
+          {Object.keys(visible.report.exceedance_probabilities ?? {}).length > 0 && (
+            <section aria-labelledby="exceedance-risk" className="space-y-3 rounded-xl border border-border-default bg-bg-card p-4">
+              <h2 id="exceedance-risk" className="text-xl font-semibold">BIS exceedance risk probabilities</h2>
+              <p className="text-sm leading-relaxed text-text-secondary">
+                Model estimates from regional borewell monitoring. Confirm your household water with a local test.
+              </p>
+              <ul className="grid gap-3 sm:grid-cols-2">
+                {Object.values(visible.report.exceedance_probabilities ?? {}).map(risk => {
+                  const percent = Math.round(risk.probability * 100);
+                  return (
+                    <li key={risk.label} className="space-y-1.5">
+                      <div className="flex flex-wrap justify-between gap-x-2 text-sm">
+                        <span>{risk.label}</span>
+                        <span className="tabular-nums">{percent}%</span>
+                      </div>
+                      <meter aria-label={risk.label} min={0} max={1} value={risk.probability}
+                        className="block h-2 w-full appearance-none [&::-webkit-meter-bar]:border-0 [&::-webkit-meter-bar]:bg-bg-primary [&::-webkit-meter-optimum-value]:bg-accent-primary [&::-moz-meter-bar]:bg-accent-primary" />
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
           <section aria-labelledby="home-treatment" className="space-y-3">
             <h2 id="home-treatment" className="text-xl font-semibold">Recommended home treatment</h2>
             <ul className="grid gap-2 sm:grid-cols-2">
