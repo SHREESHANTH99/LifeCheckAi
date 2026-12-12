@@ -21,6 +21,7 @@ interface SearchBarProps {
   onSearch: (city: string) => void;
   onUseCurrentLocation?: () => void;
   placeholder?: string;
+  inputId?: string;
   isLoading?: boolean;
   isLocating?: boolean;
   className?: string;
@@ -38,6 +39,7 @@ export function SearchBar({
   onSearch,
   onUseCurrentLocation,
   placeholder = "Search any city...",
+  inputId,
   isLoading = false,
   isLocating = false,
   className = "",
@@ -224,6 +226,8 @@ export function SearchBar({
         <input
           suppressHydrationWarning
           type="text"
+          id={inputId}
+          aria-label="City name"
           value={query}
           onChange={(e) => {
             const nextValue = e.target.value;
@@ -239,7 +243,7 @@ export function SearchBar({
           onBlur={() => setTimeout(() => setIsFocused(false), 120)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          className="flex-1 h-full bg-transparent px-3 text-text-primary placeholder-text-muted outline-none text-sm font-medium"
+          className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm font-medium text-text-primary placeholder-text-muted outline-none"
           disabled={isLoading}
         />
         {query.trim() && !isLoading && (

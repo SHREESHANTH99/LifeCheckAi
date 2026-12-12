@@ -20,7 +20,10 @@ export const PriorityAlertBanner: React.FC<PriorityAlertBannerProps> = ({
     // Play brief notification sound
     const playSound = async () => {
       try {
-        const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+        const AudioContextClass = window.AudioContext
+          || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!AudioContextClass) return;
+        const audioContext = new AudioContextClass();
         const oscillator = audioContext.createOscillator();
         const gain = audioContext.createGain();
 

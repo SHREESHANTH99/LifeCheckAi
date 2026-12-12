@@ -1,9 +1,10 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { useCallback, useEffect, useMemo, useState, Suspense } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { useQueries } from "@tanstack/react-query";
 import { getSafetyByCity } from "@/lib/api/safety";
 import { safetyKeys } from "@/hooks/queries/queryKeys";
 import { useSafetyData } from "@/app/hooks/useSafetyData";
@@ -47,6 +48,34 @@ function normalizeCityName(value: string): string {
   return value.trim().replace(/\s+/g, " ");
 }
 
+const monitoredEvent = "lifecheck:monitored-cities";
+
+function subscribeMonitored(listener: () => void) {
+  window.addEventListener(monitoredEvent, listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    window.removeEventListener(monitoredEvent, listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+function readMonitored() {
+  try {
+    return localStorage.getItem(MONITORED_CITIES_KEY) ?? "[]";
+  } catch {
+    return "[]";
+  }
+}
+
+function storeMonitored(cities: string[]) {
+  try {
+    localStorage.setItem(MONITORED_CITIES_KEY, JSON.stringify(cities));
+    window.dispatchEvent(new Event(monitoredEvent));
+  } catch {
+    return;
+  }
+}
+
 const containerVariants = {
   hidden: { opacity: 0 },
   visible: { opacity: 1, transition: { staggerChildren: 0.08 } },
@@ -59,9 +88,8 @@ const itemVariants = {
 function DashboardPageContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const queryClient = useQueryClient();
   const clearCity = useCallback(() => router.push("/dashboard"), [router]);
-  const { data, loading, error, city, search: selectCity, refresh, lastUpdated, locateMe } =
+  const { data, loading, error, city, search: selectCity, refresh, isLocating, locateMe } =
     useSafetyData(searchParams.get("city") ?? undefined, clearCity);
   const search = useCallback((input: string) => {
     const requested = normalizeCityName(input);
@@ -70,8 +98,17 @@ function DashboardPageContent() {
     router.push(`/dashboard?city=${encodeURIComponent(requested)}`);
   }, [router, selectCity]);
   const { watcherCount } = useCityRealtime(data?.city || city, data?.coordinates);
-  const [monitoredCities, setMonitoredCities] = useState<string[]>([]);
-  const [monitoredData, setMonitoredData] = useState<Record<string, MonitoredCitySnapshot>>({});
+  const storedCities = useSyncExternalStore(subscribeMonitored, readMonitored, () => "[]");
+  const monitoredCities = useMemo<string[]>(() => {
+    try {
+      const stored: unknown = JSON.parse(storedCities);
+      return Array.isArray(stored)
+        ? stored.filter((entry): entry is string => typeof entry === "string").map(normalizeCityName).filter(Boolean).slice(0, 8)
+        : [];
+    } catch {
+      return [];
+    }
+  }, [storedCities]);
   const [selectedProfile, setSelectedProfile] = useState<HealthProfile>("general");
   const [profileConfig, setProfileConfig] = useState<ProfileConfig>(PROFILES[0]);
   const [sortMode, setSortMode] = useState<MonitoredSortMode>("risk");
@@ -84,99 +121,44 @@ function DashboardPageContent() {
     data?.weather?.temp_celsius,
   );
 
-  // Persist monitored cities
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(MONITORED_CITIES_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        setMonitoredCities(
-          parsed.map((item) => (typeof item === "string" ? normalizeCityName(item) : "")).filter(Boolean),
-        );
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  useEffect(() => {
-    if (monitoredCities.length === 0) return;
-    localStorage.setItem(MONITORED_CITIES_KEY, JSON.stringify(monitoredCities));
-  }, [monitoredCities]);
-
-  const fetchMonitoredCity = useCallback(async (cityName: string): Promise<MonitoredCitySnapshot> => {
-    const payload = await queryClient.fetchQuery({
-      queryKey: safetyKeys.city(cityName),
-      queryFn: ({ signal }) => getSafetyByCity(cityName, signal),
+  const monitoredQueries = useQueries({
+    queries: monitoredCities.map((entry) => ({
+      queryKey: safetyKeys.city(entry),
+      queryFn: ({ signal }: { signal: AbortSignal }) => getSafetyByCity(entry, signal),
       staleTime: 60_000,
-    });
-    const air = payload.air_quality;
-    const weather = payload.weather;
-    return {
-      city: payload.city || cityName,
-      verdict: payload.overall?.verdict || "UNKNOWN",
-      summary: payload.overall?.summary || "No summary available.",
-      aqi: typeof air?.aqi === "number" ? air.aqi : null,
-      temp: weather.temp_celsius ?? null,
-      humidity: weather.humidity_percent ?? null,
-      pollenLevel: payload.pollen?.level || "",
-      source: payload.source || "live",
-      updatedAt: Date.now(),
-    };
-  }, [queryClient]);
+    })),
+  });
 
-  const refreshMonitoredCities = useCallback(async (cityList: string[]) => {
-    if (cityList.length === 0) return;
-    const results = await Promise.all(
-      cityList.map(async (entry) => {
-        try {
-          return await fetchMonitoredCity(entry);
-        } catch {
-          return {
-            city: entry, verdict: "UNKNOWN", summary: "Snapshot unavailable.",
-            aqi: null, temp: null, humidity: null, pollenLevel: "", source: "cache", updatedAt: Date.now(),
-          } as MonitoredCitySnapshot;
-        }
-      }),
-    );
-    setMonitoredData(
-      results.reduce<Record<string, MonitoredCitySnapshot>>((acc, item) => {
-        acc[item.city] = item;
-        return acc;
-      }, {}),
-    );
-  }, [fetchMonitoredCity]);
-
-  useEffect(() => { refreshMonitoredCities(monitoredCities); }, [monitoredCities, refreshMonitoredCities]);
-
-  const addMonitoredCity = useCallback((inputCity: string) => {
+  const addMonitoredCity = (inputCity: string) => {
     const normalized = normalizeCityName(inputCity);
-    if (!normalized) return;
-    setMonitoredCities((prev) => {
-      if (prev.some((e) => e.toLowerCase() === normalized.toLowerCase())) return prev;
-      return [normalized, ...prev].slice(0, 8);
-    });
-  }, []);
+    if (!normalized || monitoredCities.some((entry) => entry.toLowerCase() === normalized.toLowerCase())) return;
+    storeMonitored([normalized, ...monitoredCities].slice(0, 8));
+  };
 
-  const removeMonitoredCity = useCallback((cityName: string) => {
-    setMonitoredCities((prev) => prev.filter((e) => e.toLowerCase() !== cityName.toLowerCase()));
-    setMonitoredData((prev) => { const next = { ...prev }; delete next[cityName]; return next; });
-  }, []);
+  const removeMonitoredCity = (cityName: string) => {
+    storeMonitored(monitoredCities.filter((entry) => entry !== cityName));
+  };
 
-  const monitoredEntries = useMemo(() => {
-    const entries = monitoredCities
-      .map((c) => monitoredData[c] || monitoredData[c.trim()])
-      .filter(Boolean) as MonitoredCitySnapshot[];
-
-    return [...entries].sort((a, b) => {
-      if (sortMode === "name") return a.city.localeCompare(b.city);
-      if (sortMode === "aqi") return (b.aqi ?? -1) - (a.aqi ?? -1);
-      // "risk": lowest safety score first
-      const riskRank = { UNSAFE: 0, CAUTION: 1, SAFE: 2, UNKNOWN: 3 };
-      return riskRank[a.verdict] - riskRank[b.verdict];
-    });
-  }, [monitoredCities, monitoredData, sortMode]);
+  const monitoredEntries = monitoredCities.map<MonitoredCitySnapshot>((entry, index) => {
+    const query = monitoredQueries[index];
+    const snapshot = query?.data;
+    return {
+      city: entry,
+      verdict: snapshot?.overall.verdict ?? "UNKNOWN",
+      summary: snapshot?.overall.summary ?? (query?.isPending ? "Loading conditions…" : "Conditions unavailable."),
+      aqi: snapshot?.air_quality.aqi ?? null,
+      temp: snapshot?.weather.temp_celsius ?? null,
+      humidity: snapshot?.weather.humidity_percent ?? null,
+      pollenLevel: snapshot?.pollen?.level ?? "",
+      source: snapshot?.source ?? "unavailable",
+      updatedAt: query?.dataUpdatedAt ?? 0,
+    };
+  }).sort((a, b) => {
+    if (sortMode === "name") return a.city.localeCompare(b.city);
+    if (sortMode === "aqi") return (b.aqi ?? -1) - (a.aqi ?? -1);
+    const riskRank = { UNSAFE: 0, CAUTION: 1, SAFE: 2, UNKNOWN: 3 };
+    return riskRank[a.verdict] - riskRank[b.verdict];
+  });
 
   const fetchLocationSuggestions = useCallback(async (query: string) => {
     if (query.trim().length < 2) return [];
@@ -214,17 +196,18 @@ function DashboardPageContent() {
   }, [data, profileConfig.label]);
 
   const personalRisk = useMemo(() => (!data ? null : calculatePersonalizedRisk(data, profileConfig)), [data, profileConfig]);
+  const alertCount = data?.alerts?.length ?? 0;
 
   // ── Error state ──────────────────────────────────────────────────────────
   if (error && !data) {
     return (
       <div className="min-h-screen px-4 sm:px-8 lg:px-16 py-8">
         <div className="max-w-2xl mx-auto mt-8">
-          <SearchBar onSearch={search} onUseCurrentLocation={locateMe} placeholder="Search any city..." isLoading={loading} isLocating={loading} quickCities={smartQuickCities} fetchSuggestions={fetchLocationSuggestions} />
+          <SearchBar onSearch={search} onUseCurrentLocation={locateMe} placeholder="Search any city..." isLocating={isLocating} quickCities={smartQuickCities} fetchSuggestions={fetchLocationSuggestions} />
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mt-8">
             <Card className="border-unsafe/30 text-center py-12">
               <AlertTriangle size={48} className="text-unsafe mx-auto mb-4" />
-              <h3 className="h3-card mb-2">Error</h3>
+              <h1 className="h3-card mb-2">Conditions unavailable</h1>
               <p className="body-base mb-6">{error}</p>
               <button onClick={refresh} className="btn-primary">Try Again</button>
             </Card>
@@ -239,12 +222,12 @@ function DashboardPageContent() {
     return (
       <div className="min-h-screen px-4 sm:px-8 lg:px-16 py-8">
         <div className="max-w-2xl mx-auto mt-8">
-          <SearchBar onSearch={search} onUseCurrentLocation={locateMe} placeholder="Enter a city to check safety conditions..." isLoading={loading} isLocating={loading} quickCities={smartQuickCities} fetchSuggestions={fetchLocationSuggestions} />
+          <SearchBar onSearch={search} onUseCurrentLocation={locateMe} placeholder="Search for an Indian city" isLocating={isLocating} quickCities={smartQuickCities} fetchSuggestions={fetchLocationSuggestions} />
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mt-8">
             <Card className="text-center py-16">
               <Wind size={48} className="text-text-muted mx-auto mb-4" />
-              <h3 className="h3-card mb-2">Search a City</h3>
-              <p className="body-base">Enter any city name above to view real-time safety conditions.</p>
+              <h1 className="h3-card mb-2">Find city conditions</h1>
+              <p className="body-base">Search for a city to see the available outdoor readings.</p>
             </Card>
           </motion.div>
         </div>
@@ -258,7 +241,7 @@ function DashboardPageContent() {
       <DashboardSearchBar
         data={data}
         loading={loading}
-        lastUpdated={lastUpdated}
+        isLocating={isLocating}
         watcherCount={watcherCount}
         quickCities={smartQuickCities}
         onSearch={search}
@@ -276,6 +259,28 @@ function DashboardPageContent() {
           animate="visible"
           className="max-w-7xl mx-auto px-4 sm:px-8 py-8 flex flex-col gap-6"
         >
+          {/* Verdict hero */}
+          <SafetyHero data={data} variants={itemVariants} />
+
+          {/* AQI / Temp / Pollen / UV rail */}
+          <MetricRail data={data} variants={itemVariants} />
+          {error && <p role="status" className="text-sm text-warning">{error}</p>}
+          {alertCount > 0 && (
+            <button type="button" onClick={() => setAlertsDialogOpen(true)}
+              className="self-start rounded-md border border-border-default px-3 py-2 text-sm text-text-secondary">
+              View {alertCount} condition {alertCount === 1 ? "flag" : "flags"}
+            </button>
+          )}
+
+          <nav aria-label="More about this city" className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+            <Link className="text-accent-primary underline underline-offset-4" href={`/map?city=${encodeURIComponent(data.city)}`}>Hazard map</Link>
+            <Link className="text-accent-primary underline underline-offset-4" href={`/alerts?city=${encodeURIComponent(data.city)}`}>Local alerts</Link>
+            <Link className="text-accent-primary underline underline-offset-4" href={data.water?.state ? `/water?state=${encodeURIComponent(data.water.state)}` : "/water"}>Water records</Link>
+            <Link className="text-accent-primary underline underline-offset-4" href={`/chat?city=${encodeURIComponent(data.city)}`}>Ask about conditions</Link>
+          </nav>
+
+          <SafetyTimeline currentData={data} />
+
           {/* Profile + Voice settings strip */}
           <motion.div variants={itemVariants} className="card !p-0 overflow-hidden mb-2">
             <div className="flex flex-col sm:flex-row divide-y sm:divide-y-0 sm:divide-x divide-border-default">
@@ -290,12 +295,6 @@ function DashboardPageContent() {
               </div>
             </div>
           </motion.div>
-
-          {/* Verdict hero */}
-          <SafetyHero data={data} variants={itemVariants} />
-
-          {/* AQI / Temp / Pollen / UV rail */}
-          <MetricRail data={data} variants={itemVariants} />
 
           {/* Personalized risk panel */}
           {selectedProfile !== "general" && personalRisk && (
@@ -319,11 +318,6 @@ function DashboardPageContent() {
             onSortChange={setSortMode}
             variants={itemVariants}
           />
-
-          {/* Safety timeline */}
-          <motion.div variants={itemVariants}>
-            <SafetyTimeline currentData={data} />
-          </motion.div>
 
           {/* Active alerts dialog — opened from voice alert or external event */}
           {data.alerts && data.alerts.length > 0 && (

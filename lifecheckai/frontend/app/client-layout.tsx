@@ -9,16 +9,16 @@ import { CommandPalette } from "@/components/command/CommandPalette";
 import { CommandPaletteProvider } from "@/hooks/useCommandPalette";
 import { useRouter, usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { MotionConfig } from "framer-motion";
 
 function LayoutShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const isLanding = pathname === "/";
-  const navMode = isLanding ? "marketing" : "app";
 
   return (
     <>
-      <Navbar mode={navMode} />
+      <Navbar />
       <main className="pt-16 min-h-screen transition-all duration-300">
         {children}
       </main>
@@ -41,7 +41,9 @@ export function ClientLayout({ children }: { children: ReactNode }) {
         <VoiceProvider>
           <SafetyProvider>
             <CommandPaletteProvider>
-              <LayoutShell>{children}</LayoutShell>
+              <MotionConfig reducedMotion="user">
+                <LayoutShell>{children}</LayoutShell>
+              </MotionConfig>
             </CommandPaletteProvider>
           </SafetyProvider>
         </VoiceProvider>

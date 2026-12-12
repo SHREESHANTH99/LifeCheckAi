@@ -7,7 +7,7 @@ import type { SafetyData } from "@/types";
 interface DashboardSearchBarProps {
   data: SafetyData | null;
   loading: boolean;
-  lastUpdated: Date | null;
+  isLocating: boolean;
   watcherCount: number | null;
   quickCities: string[];
   onSearch: (city: string) => void;
@@ -17,18 +17,10 @@ interface DashboardSearchBarProps {
   placeholder?: string;
 }
 
-function formatTime(date: Date | null): string {
-  if (!date) return "—";
-  const diff = Math.floor((Date.now() - date.getTime()) / 1000);
-  if (diff < 60) return "Just now";
-  if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
-  return `${Math.floor(diff / 3600)}h ago`;
-}
-
 export function DashboardSearchBar({
   data,
   loading,
-  lastUpdated,
+  isLocating,
   watcherCount,
   quickCities,
   onSearch,
@@ -45,23 +37,18 @@ export function DashboardSearchBar({
             onSearch={onSearch}
             onUseCurrentLocation={onLocate}
             placeholder={placeholder}
-            isLoading={loading}
-            isLocating={loading}
+            isLocating={isLocating}
             quickCities={quickCities}
             fetchSuggestions={fetchSuggestions}
           />
         </div>
         {data && (
           <div className="flex items-center gap-3 text-sm shrink-0">
-            <span className="text-text-primary font-semibold">{data.city}</span>
-            <span className="text-text-muted" aria-hidden="true">·</span>
-            <span className="text-text-muted">Updated {formatTime(lastUpdated)}</span>
-            <span className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full border border-accent-primary/20 bg-accent-primary/10 text-accent-primary text-xs font-semibold uppercase tracking-wider">
-              {watcherCount == null ? "Viewer count unavailable" : `${watcherCount} viewers`}
-            </span>
+            {watcherCount != null && <span className="text-text-muted">{watcherCount} viewers</span>}
             <button
               type="button"
               onClick={onRefresh}
+              disabled={loading}
               className="p-2 rounded-lg hover:bg-white/5 text-text-muted hover:text-text-primary transition-colors cursor-pointer"
               aria-label="Refresh safety data"
               title="Refresh"

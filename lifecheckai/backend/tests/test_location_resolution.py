@@ -55,3 +55,25 @@ def test_reverse_lookup_refuses_outside_service_area(monkeypatch):
     monkeypatch.setattr(maps_service, "GOOGLE_API_KEY", "")
     assert maps_service.get_place_from_coordinates(51.5, -0.12) is None
     assert maps_service.get_place_from_coordinates(28.61, 77.21)["city"] == "Delhi"
+
+
+def test_presence_uses_city_center_and_sanitizes_legacy_coordinates(monkeypatch):
+    from lifecheckai.backend.app.routes import realtime
+
+    center = maps_service._mock_payload("Delhi")
+    stored = {}
+    monkeypatch.setattr(realtime.state_store, "get", stored.get)
+    monkeypatch.setattr(realtime.state_store, "put", lambda key, value, _: stored.update({key: value}))
+    monkeypatch.setattr(realtime.state_store, "append", lambda *_: None)
+    payload = realtime.PresencePayload.model_validate({
+        "sessionId": "fixture", "city": "Delhi", "lat": 28.612345, "lon": 77.212345,
+    })
+
+    assert realtime.post_presence(payload) == {"ok": True}
+    assert stored["presence:fixture"]["lat"] == center["lat"]
+    assert stored["presence:fixture"]["lon"] == center["lon"]
+
+    monkeypatch.setattr(realtime.state_store, "items", lambda _: [
+        {"city": "Private location", "lat": 28.612345, "lon": 77.212345},
+    ])
+    assert realtime.get_presence() == [{"city": "Private location", "lat": None, "lon": None}]

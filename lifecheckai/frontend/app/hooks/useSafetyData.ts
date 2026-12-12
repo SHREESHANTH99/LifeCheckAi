@@ -92,6 +92,7 @@ export function useSafetyData(requestedCity?: string, onLocated?: () => void) {
     data,
     loading: isLocating || (query.isLoading && !data),
     isFetching: query.isFetching,
+    isLocating,
     error: locationError || query.error?.message || null,
     city: data?.city ?? selectedCity,
     lastUpdated: deviceMode ? state.lastUpdated : query.dataUpdatedAt ? new Date(query.dataUpdatedAt) : null,

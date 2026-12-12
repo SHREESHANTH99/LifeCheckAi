@@ -1,7 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSafety } from "@/app/context/SafetyContext";
 import { WaterRiskSummary } from "@/components/water/WaterMetrics";
@@ -43,11 +44,11 @@ function MonitoringHistory({ trends }: { trends: WaterTrends }) {
   );
 }
 
-export default function WaterPage() {
+function WaterContent({ requestedState }: { requestedState: string }) {
   const { state } = useSafety();
   const queryClient = useQueryClient();
   const [selection, setSelection] = useState<{ region: string; station: string } | null>(null);
-  const region = selection?.region ?? state.safetyData?.water?.state ?? "";
+  const region = selection?.region ?? (requestedState || state.safetyData?.water?.state || "");
   const station = selection?.station ?? "";
   const [locating, setLocating] = useState(false);
   const [nearbyMessage, setNearbyMessage] = useState("");
@@ -188,4 +189,13 @@ export default function WaterPage() {
       </details>}
     </div>
   );
+}
+
+function WaterRoute() {
+  const requestedState = useSearchParams().get("state")?.trim() ?? "";
+  return <WaterContent key={requestedState} requestedState={requestedState} />;
+}
+
+export default function WaterPage() {
+  return <Suspense fallback={<p role="status" className="p-6">Loading groundwater records…</p>}><WaterRoute /></Suspense>;
 }
