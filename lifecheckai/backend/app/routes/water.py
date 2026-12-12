@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 
+from ..models.domestic_water import DomesticWaterImpactResponse
 from ..services import ml_service
+from ..services.domestic_water_service import DomesticWaterUnavailable, get_domestic_impact
 from ..services.gemini_service import analyze_water_quality
+from ..services.maps_service import LocationLookupUnavailable, coordinates_in_scope, get_coordinates
 from ..services.water_service import (
     get_dataset_years,
     get_state_catalog,
@@ -12,6 +15,30 @@ from ..services.water_service import (
 )
 
 router = APIRouter(prefix="/api/water", tags=["water"])
+
+
+@router.get("/domestic-impact", response_model=DomesticWaterImpactResponse)
+def domestic_impact(
+    lat: float | None = Query(None, ge=6, le=38),
+    lon: float | None = Query(None, ge=68, le=98),
+    city: str | None = Query(None, min_length=1, max_length=120),
+) -> DomesticWaterImpactResponse:
+    if city is not None:
+        if lat is not None or lon is not None:
+            raise HTTPException(422, "Provide either a city or a latitude and longitude.")
+        try:
+            place = get_coordinates(city)
+        except LocationLookupUnavailable as error:
+            raise HTTPException(503, "City lookup is unavailable. Try coordinates.") from error
+        if place is None or not coordinates_in_scope(place["lat"], place["lon"]):
+            raise HTTPException(404, "No matching city in India.")
+        lat, lon, city = place["lat"], place["lon"], place["city"]
+    if lat is None or lon is None:
+        raise HTTPException(422, "Provide both latitude and longitude or a city.")
+    try:
+        return get_domestic_impact(lat, lon, city)
+    except DomesticWaterUnavailable as error:
+        raise HTTPException(503, str(error)) from error
 
 
 @router.get("/states")

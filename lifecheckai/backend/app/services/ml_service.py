@@ -10,7 +10,6 @@ from typing import Any
 import joblib
 import numpy as np
 import pandas as pd
-from lightgbm import LGBMClassifier
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
@@ -21,6 +20,7 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 from sklearn.model_selection import GroupKFold
+from lightgbm import LGBMClassifier
 
 from lifecheckai.backend.app.services.water_service import (
     PARAMETER_COLUMN_MAP,
