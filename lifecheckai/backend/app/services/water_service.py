@@ -581,7 +581,7 @@ def select_records_by_coordinates(lat: float, lon: float) -> dict | None:
         matched_location=station["name"],
         distance_km=distance,
         resolved_place={
-            "city": selected.city,
+            "city": None if pd.isna(selected.city) else str(selected.city),
             "formatted_address": f"{station['name']}, {selected.state}",
             "state": selected.state,
             "coordinate_source": selected.coordinate_source,

@@ -185,7 +185,7 @@ def test_nearby_ranks_cached_parquet_coordinates(monkeypatch):
 
     coordinates = pd.DataFrame([
         {"state": "Delhi", "station_id": "2", "latitude": 28.7, "longitude": 77.2, "coordinate_source": "city_centroid", "city": "Delhi"},
-        {"state": "Delhi", "station_id": "1", "latitude": 28.6, "longitude": 77.2, "coordinate_source": "cpcb_station", "city": None},
+        {"state": "Delhi", "station_id": "1", "latitude": 28.6, "longitude": 77.2, "coordinate_source": "cpcb_station", "city": float("nan")},
     ])
     stations = [
         {"id": code, "name": f"Station {code}", "sample_count": 1, "years": [2024]}
@@ -198,4 +198,5 @@ def test_nearby_ranks_cached_parquet_coordinates(monkeypatch):
     selected = water_service.select_records_by_coordinates(28.6, 77.2)
     assert selected["matched_station"]["id"] == "1"
     assert selected["distance_km"] == 0
+    assert selected["resolved_place"]["city"] is None
     assert selected["frame"]["station_key"].unique().tolist() == ["1"]

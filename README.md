@@ -1,60 +1,49 @@
-# LifeCheck AI v2.0
+﻿# LifeCheck AI
 
-LifeCheck AI is an environmental decision-support system for Indian cities. It combines current outdoor conditions, public hazard alerts and groundwater monitoring in a Next.js dashboard and FastAPI service. A grounded assistant explains the available evidence and applies deterministic safety overrides before model-generated responses.
+LifeCheck AI is an environmental risk dashboard for Indian cities. Its domestic borewell engine estimates regional groundwater conditions for drinking, bathing, laundry, and appliances. The other views cover outdoor conditions, air quality, maps, alerts, and a grounded chat assistant.
 
-## Architecture
+**Stack** Next.js 16, FastAPI, LightGBM, Parquet, and optional Redis.
 
-```mermaid
-%%{init: {"theme": "neutral"}}%%
-flowchart LR
-  Web["Next.js 16<br/>Dashboard, water, map, alerts, chat"] -->|"REST and SSE"| API["FastAPI"]
-  API --> Outdoor["Outdoor CPCB AQI and forecast"]
-  Outdoor --> Air["Google Air Quality<br/>OpenAQ v3 and Open-Meteo"]
-  Outdoor --> Weather["Google Weather and Open-Meteo"]
-  Outdoor --> Bias["LightGBM PM2.5 residual correction"]
-  API --> Alerts["NDMA SACHET and NASA FIRMS"]
-  API --> Water["CPCB groundwater and Parquet stations"]
-  Water --> Rules["Deterministic BIS IS 10500 assessment"]
-  Water --> Risk["LightGBM chemical forecast and SHAP"]
-  API --> State["Upstash Redis<br/>In-memory TTL fallback"]
-  API --> Guard["Chat grounding and safety rules"]
-  Guard --> Providers["Gemini → Groq → DeepSeek → deterministic template"]
-```
+## Water architecture
 
-## Verified benchmarks
+1. **Offline feature store.** The CGWB pipeline cleaned 108,511 historical samples into an index of 20,127 borewells across 31 states and union territories. NAQUIM aquifer polygons matched 20,114 stations in EPSG:7755, approximately 99.935%, including the 5 km edge fallback. All 20,127 stations matched 2021–2025 groundwater-level context through a nearby well or district fallback. Depletion slopes were available for 16,914 stations. The engine keeps 1,499 CPCB 2024 river stations in a separate lookup. [Feature-store builder](lifecheckai/backend/scripts/build_pan_india_water_store.py)
+2. **Layer 1 · Forecasting.** Seven LightGBM targets use prior-year station history, as-of groundwater-level features, and training-only neighbor estimates. Temporal validation trains through 2021 and holds out 2022–2025. Five district-disjoint folds measure transfer to unseen localities. IMD rainfall appears separately as seasonal recharge context. The API serves empirical p10–p90 intervals for eligible forecasts and SHAP drivers for hardness and TDS. Alkalinity uses persistence because its holdout MAE was worse than the persistence baseline. Iron beat temporal persistence but had negative spatial R², so its ML forecast requires measured iron history within 15 km. [Trainer](lifecheckai/backend/scripts/train_domestic_water_models.py)
+3. **Layer 2 · Deterministic assessment.** BIS IS 10500:2012 (Amendments 1–4) and household-impact rules evaluate current estimates and the one-year outlook. The API lists missing tests in `untested_critical_params`, including nitrate, fluoride, and E. coli or total coliform. The results describe regional monitoring. Household drinking-water decisions require a sample from the household supply.
 
-| Measure | Verified result | Evaluation |
-| --- | ---: | --- |
-| Water chemical risk, temporal ROC-AUC | **0.6971** | Groundwater only, 889 station pairs with 2024 outcomes |
-| Water chemical risk, temporal PR-AUC | **0.5326** | Average precision, 297 breach outcomes and 592 without a measured breach |
-| Water chemical risk, station GroupKFold ROC-AUC | **0.8982** | Mean of five station-disjoint folds |
-| Open-Meteo PM2.5, raw → corrected MAE | **46.36 → 37.74 µg/m³** | **18.6% reduction** on a chronological holdout across four cities |
-| BIS rule layer, covered breach cases | **0 false negatives in 10 tests** | Deterministic boundary cases for microbiological and chemical violations |
-| Backend pytest | **84 passed** | Includes city resolution, provider fallback, and presence privacy |
-| Frontend Vitest | **19 passed** | Seven test files including stale city responses, forecast outages, and interrupted chat |
+### Exact domestic model scores
 
-The temporal split trains on 3,017 station pairs with outcome years through 2022, including 2021 to 2022 pairs. The holdout contains only 2024 outcomes. Numeric readings determine the labels. The measured breach rate was 59.46% in the training pairs and 33.41% in the holdout. The station-disjoint split measures generalization to held-out stations, with training observations available across the sampled years.
+MAE and RMSE are in each parameter’s original units. Spatial metrics pool the district validation predictions. [Model metrics](lifecheckai/backend/models/domestic_water_metrics.json)
 
-## Engineering decisions
+| Parameter | Temporal holdout MAE | Persistence MAE | Spatial CV MAE | Spatial CV RMSE | Spatial CV R² |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| hardness | 135.57096540458858 | 186.813720703125 | 144.5112561929652 | 279.42223518019256 | 0.1203118051870663 |
+| tds | 520.8119554485229 | 601.4346313476562 | 540.2810716931712 | 1206.1997308373666 | 0.028424065677077892 |
+| chloride | 118.22879389919778 | 152.96621704101562 | 123.60501559902355 | 376.4493398591988 | 0.09161629511767577 |
+| ph | 0.30787731458051315 | 0.4020180404186249 | 0.32492402348957233 | 0.45568395068512185 | 0.023607114453033984 |
+| iron | 0.20930751503662917 | 0.22570347785949707 | 0.2292633280140166 | 1.2791598746431767 | -0.018947710889305247 |
+| sulphate | 64.4663002335064 | 94.769287109375 | 64.78944961394406 | 265.6659576994931 | 0.06331464354472971 |
+| alkalinity | 165.53376381649292 | 108.01600646972656 | 123.28320687234458 | 187.6348779490999 | -0.1774715006879095 |
 
-- **Current potability and future chemical risk answer different questions.** The BIS rules evaluate the latest readings, enforce zero coliform tolerance and surface missing critical tests. LightGBM estimates the likelihood of a measured chemical exceedance at the next observed groundwater station-year. Inputs include current readings, lags, annualized changes and past breach rates computed inside each training fold. LightGBM handles missing numeric values directly. Raw years and explicit missingness indicators are excluded. SHAP explains how individual inputs shift the model’s log-odds.
-- **Outdoor risk follows current outdoor exposures.** Live AQI, weather, UV and pollen drive the outdoor score. The historical groundwater baseline is served separately so a water sample cannot change advice about outdoor conditions.
-- **Redis makes shared state available across instances.** City snapshots expire after five minutes, presence after 30 seconds, and crowd reports after 24 hours. Vote deduplication uses a session-keyed Redis set. Offline development uses process-local TTL storage.
-- **Deployment serves prebuilt assets.** The water model, air bias model and station Parquet load at startup. The Render configuration uses one worker and leaves startup retraining disabled.
+## Serving footprint
 
-## Quickstart
+Render’s Free and Starter web plans provide 512 MB RAM. LifeCheck runs one API worker on Python 3.12 with startup training disabled. The Windows Python 3.12.10 release probe exercised FastAPI startup, the legacy nearby-water route, and domestic forecasts for Delhi, Bengaluru, and Jaipur. It measured **285.367 MiB working set** after warm requests and **291.656 MiB peak** (305,823,744 bytes), against a local acceptance ceiling of 420 MiB. The probe used keyless settings and disabled the scheduler. [Render compute plans](https://render.com/docs/compute-plans)
 
-```sh
-docker compose up --build
-```
+A separate local TestClient run measured **25.68–29.53 ms** warm median domestic-response latency across four cities. Hosted latency and memory depend on the worker environment and traffic.
 
-Open the [dashboard](http://localhost:3000/dashboard) or the [API docs](http://localhost:8000/docs). Set deployment credentials as environment variables using the [backend example](lifecheckai/backend/.env.example) and [frontend example](lifecheckai/frontend/.env.example). Optional feeds degrade when credentials are absent. Google Maps rendering requires a browser-restricted Google Maps key.
+| Domestic serving artifact | Size |
+| --- | ---: |
+| `borewell_latest_index.parquet` | 1.656056 MB |
+| `cpcb_river_latest.parquet` | 0.107246 MB |
+| `domestic_water_suite.joblib` | 3.739219 MB |
+| `domestic_water_metrics.json` | 0.026176 MB |
 
-To start a local Redis instance alongside the app, set `REDIS_URL=redis://redis:6379` in the Compose environment and run `docker compose --profile local-redis up --build`. For Upstash, set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in the backend environment.
+## Keyless local setup
 
-### Keyless local review on Windows
+Use Python 3.12 and Node.js 22. Start both processes from terminals with provider and Redis credentials unset. Open [the water dashboard](http://127.0.0.1:3100/water) and [FastAPI’s API docs](http://127.0.0.1:8101/docs).
 
-Use Python 3.12 and Node.js 22. From the repository root in PowerShell, create the virtual environment if needed and start the API.
+### PowerShell
+
+From the repository root, install and start the API.
 
 ```powershell
 py -3.12 -m venv lifecheckai/backend/venv
@@ -62,11 +51,11 @@ py -3.12 -m venv lifecheckai/backend/venv
 $env:PYTHON_DOTENV_DISABLED = '1'
 $env:AUTO_TRAIN_ON_STARTUP = 'false'
 $env:ENABLE_SCHEDULER = 'false'
-$env:ALLOWED_ORIGINS = 'http://localhost:3100,http://127.0.0.1:3100'
+$env:ALLOWED_ORIGINS = 'http://127.0.0.1:3100'
 .\lifecheckai\backend\venv\Scripts\python.exe -m uvicorn lifecheckai.backend.app.main:app --host 127.0.0.1 --port 8101
 ```
 
-In a second PowerShell window from the repository root, build and serve the frontend.
+In a second terminal, build and serve the frontend.
 
 ```powershell
 Set-Location lifecheckai/frontend
@@ -77,17 +66,56 @@ npm run build
 npm run start -- --hostname 127.0.0.1 --port 3100
 ```
 
-Open [LifeCheck AI](http://127.0.0.1:3100) and [API health](http://127.0.0.1:8101/health). Keyless mode uses the included city catalog and water assets, the public Open-Meteo and official alert feeds when reachable, and a deterministic chat fallback. The map keeps its city list without Google Maps. FIRMS detections require a NASA FIRMS key.
+### Bash
 
-## API endpoints
+```bash
+python3.12 -m venv lifecheckai/backend/venv
+./lifecheckai/backend/venv/bin/python -m pip install -r lifecheckai/backend/requirements.txt pytest
+export PYTHON_DOTENV_DISABLED=1 AUTO_TRAIN_ON_STARTUP=false ENABLE_SCHEDULER=false
+export ALLOWED_ORIGINS=http://127.0.0.1:3100
+./lifecheckai/backend/venv/bin/python -m uvicorn lifecheckai.backend.app.main:app --host 127.0.0.1 --port 8101
+```
 
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /api/check-safety` and `GET /api/check-safety-by-coordinates` | Live conditions and outdoor safety verdict |
-| `GET /api/forecast` | Hourly conditions, PM-based AQI and a lower-risk activity window |
-| `GET /api/alerts/live` and `GET /api/hazards/fires` | Official alerts and nearby FIRMS detections |
-| `GET /api/water/predict` | BIS result, untested parameters, chemical risk and SHAP drivers |
-| `GET /api/water/nearby` and `GET /api/water/model-metrics` | Station lookup and evaluation metrics |
-| `GET /api/ask` and `POST /api/chat/stream` | Grounded JSON and SSE chat with source attribution |
-| `POST /realtime/crowd-report` and `PUT /realtime/crowd-report/{id}/upvote` | Rate-limited reports and session-based voting |
-| `GET /api/health/metrics` | Model availability, cache counts and provider usage |
+```bash
+cd lifecheckai/frontend
+export NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8101 NEXT_PUBLIC_LIFECHECK_KEYLESS=1
+npm ci
+npm run build
+npm run start -- --hostname 127.0.0.1 --port 3100
+```
+
+### Verification
+
+Use `curl.exe` in PowerShell or `curl` in Bash to check these paths:
+
+| Path | Expected keyless status |
+| --- | ---: |
+| `/health` | 200 |
+| `/api/water/domestic-impact?lat=28.6139&lon=77.2090` | 200 |
+| `/api/water/domestic-impact?lat=51.5074&lon=-0.1278` | 422 |
+| `/api/water/domestic-impact?city=XyzNotARealCity999` | 503 |
+| `/api/check-safety?city=XyzNotARealCity999` | 503 |
+
+```powershell
+# Repository root
+curl.exe -i 'http://127.0.0.1:8101/api/water/domestic-impact?lat=28.6139&lon=77.2090'
+.\lifecheckai\backend\venv\Scripts\pytest.exe lifecheckai/backend/tests -v
+Set-Location lifecheckai/frontend
+npx tsc --noEmit
+npm test
+npm run lint
+npm run build
+```
+
+```bash
+# Repository root
+curl -i 'http://127.0.0.1:8101/api/water/domestic-impact?lat=28.6139&lon=77.2090'
+./lifecheckai/backend/venv/bin/pytest lifecheckai/backend/tests -v
+cd lifecheckai/frontend
+npx tsc --noEmit
+npm test
+npm run lint
+npm run build
+```
+
+[CI](.github/workflows/ci.yml) runs pytest on Python 3.12 and the TypeScript, Vitest, ESLint, and production build checks on Node.js 22. A checkout contains the serving assets. Raw data and the full training panel stay local. Optional provider variables are listed in the [backend example](lifecheckai/backend/.env.example) and [frontend example](lifecheckai/frontend/.env.example).
