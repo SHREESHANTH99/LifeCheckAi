@@ -30,8 +30,14 @@ interface BriefingData {
 
 let currentAudio: HTMLAudioElement | null = null;
 let currentSpeech: SpeechSynthesisUtterance | null = null;
+let currentRequest: AbortController | null = null;
+let cancelPlayback: (() => void) | null = null;
 
 function stopSpeaking(): void {
+  currentRequest?.abort();
+  currentRequest = null;
+  cancelPlayback?.();
+  cancelPlayback = null;
   if (currentAudio) {
     currentAudio.pause();
     currentAudio.currentTime = 0;
@@ -49,22 +55,26 @@ async function playAudioBlob(blob: Blob, options: SpeakOptions): Promise<void> {
   currentAudio = audio;
 
   await new Promise<void>((resolve, reject) => {
+    const finish = (error?: Error) => {
+      URL.revokeObjectURL(url);
+      if (currentAudio === audio) {
+        currentAudio = null;
+        cancelPlayback = null;
+      }
+      if (error) reject(error);
+      else resolve();
+    };
+    cancelPlayback = () => { audio.pause(); finish(); };
     audio.onplaying = () => options.onStart?.();
     audio.onended = () => {
-      URL.revokeObjectURL(url);
-      if (currentAudio === audio) currentAudio = null;
       options.onEnd?.();
-      resolve();
+      finish();
     };
     audio.onerror = () => {
-      URL.revokeObjectURL(url);
-      if (currentAudio === audio) currentAudio = null;
-      reject(new Error("Audio playback failed."));
+      finish(new Error("Audio playback failed."));
     };
     audio.play().catch((error: unknown) => {
-      URL.revokeObjectURL(url);
-      if (currentAudio === audio) currentAudio = null;
-      reject(error instanceof Error ? error : new Error("Audio playback failed."));
+      finish(error instanceof Error ? error : new Error("Audio playback failed."));
     });
   });
 }
@@ -90,16 +100,27 @@ function speakWithBrowserFallback(text: string, options: SpeakOptions): Promise<
 
     utterance.onstart = () => options.onStart?.();
     utterance.onend = () => {
-      if (currentSpeech === utterance) currentSpeech = null;
+      if (currentSpeech === utterance) {
+        currentSpeech = null;
+        cancelPlayback = null;
+      }
       options.onEnd?.();
       resolve();
     };
     utterance.onerror = () => {
-      if (currentSpeech === utterance) currentSpeech = null;
+      if (currentSpeech === utterance) {
+        currentSpeech = null;
+        cancelPlayback = null;
+      }
       reject(new Error("Browser speech synthesis failed."));
     };
 
     window.speechSynthesis.cancel();
+    cancelPlayback = () => {
+      utterance.onend = utterance.onerror = null;
+      window.speechSynthesis.cancel();
+      resolve();
+    };
     window.speechSynthesis.speak(utterance);
   });
 }
@@ -121,23 +142,30 @@ export async function speakText(text: string, options: SpeakOptions = {}): Promi
   if (typeof window === "undefined" || !text.trim()) return;
 
   stopSpeaking();
+  const request = new AbortController();
+  currentRequest = request;
   const chunks = splitSpeechText(text, 600);
   for (let index = 0; index < chunks.length; index += 1) {
+    if (request.signal.aborted) return;
     try {
       const response = await fetch(`${API_BASE.replace(/\/$/, "")}/api/voice/speak`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: chunks[index] }),
+        signal: request.signal,
       });
       if (!response.ok) {
         throw new Error(`Speech service returned ${response.status}.`);
       }
-      await playAudioBlob(await response.blob(), {
+      const blob = await response.blob();
+      if (request.signal.aborted) return;
+      await playAudioBlob(blob, {
         ...options,
         onStart: index === 0 ? options.onStart : undefined,
         onEnd: index === chunks.length - 1 ? options.onEnd : undefined,
       });
     } catch {
+      if (request.signal.aborted) return;
       try {
         await speakWithBrowserFallback(chunks.slice(index).join(" "), {
           ...options,

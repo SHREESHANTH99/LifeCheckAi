@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface StreamOptions {
   city: string;
@@ -8,6 +8,8 @@ export interface StreamOptions {
   onMetadata?: (meta: unknown) => void;
   onSuggestions?: (suggestions: string[]) => void;
   onDone?: (finalText: string) => void;
+  onReset?: () => void;
+  onInterrupted?: (message: string) => void;
 }
 
 export interface MemoryItem {
@@ -68,6 +70,10 @@ function parseSseBlock(block: string): StreamFrame | null {
 
 export const useStreamingChat = () => {
   const abortControllerRef = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+  }, []);
   const [streamState, setStreamState] = useState<StreamState>({
     isStreaming: false,
     currentText: "",
@@ -99,6 +105,7 @@ export const useStreamingChat = () => {
       let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 
       const handleFrame = (frame: StreamFrame) => {
+        if (controller.signal.aborted) return;
         if (frame.type === "chunk") {
           const text = frame.text || "";
           accumulatedText += text;
@@ -109,6 +116,7 @@ export const useStreamingChat = () => {
           options.onChunk?.(text);
         } else if (frame.type === "reset") {
           accumulatedText = "";
+          options.onReset?.();
           setStreamState((previous) => ({ ...previous, currentText: "" }));
         } else if (frame.type === "metadata") {
           options.onMetadata?.(frame);
@@ -189,11 +197,12 @@ export const useStreamingChat = () => {
         if (!completed) {
           throw new Error("The chat stream ended before completion.");
         }
-        options.onDone?.(accumulatedText);
+        if (!controller.signal.aborted) options.onDone?.(accumulatedText);
       } catch (error) {
         if (!controller.signal.aborted) {
           const message = error instanceof Error ? error.message : "The chat stream failed.";
           setStreamState((previous) => ({ ...previous, error: message }));
+          options.onInterrupted?.(message);
         }
       } finally {
         if (reader) {

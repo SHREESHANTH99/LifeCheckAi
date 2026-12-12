@@ -39,7 +39,7 @@ export function LiveActivityTicker({ city, lat, lon }: LiveActivityTickerProps) 
       <div className="px-3 inline-flex items-center gap-2 shrink-0 border-r border-border-default h-full bg-bg-primary relative z-10">
         <span className="w-2 h-2 rounded-full bg-accent-primary animate-pulse" />
         <span className="text-[11px] text-safe">LIVE</span>
-        <span className="text-[11px] text-text-secondary">👥 {activeUserCount}</span>
+        <span className="text-[11px] text-text-secondary">{activeUserCount == null ? "Viewer count unavailable" : `${activeUserCount} viewers`}</span>
       </div>
       
       {!activityFeed.length ? (

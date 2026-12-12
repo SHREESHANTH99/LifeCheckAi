@@ -98,24 +98,35 @@ def parse_sachet_xml(contents: bytes | str, now: datetime | None = None) -> list
 
 
 @lru_cache(maxsize=1)
-def _load_feed(primary_url: str, _cache_interval: int) -> list[dict]:
+def _load_feed(primary_url: str, _cache_interval: int) -> tuple[list[dict], str] | None:
     for url in dict.fromkeys((primary_url, IMD_RSS_URL)):
         if not url:
             continue
         try:
-            response = httpx.get(url, timeout=10.0, follow_redirects=True)
+            response = httpx.get(url, timeout=4.0, follow_redirects=True)
             response.raise_for_status()
-            return parse_sachet_xml(response.content)
+            alerts = parse_sachet_xml(response.content)
+            if url == IMD_RSS_URL:
+                alerts = [{**alert, "source": "IMD"} for alert in alerts]
+            return alerts, datetime.now(timezone.utc).isoformat()
         except (httpx.HTTPError, ElementTree.ParseError, ValueError):
             continue
-    return []
+    return None
+
+
+def get_sachet_feed() -> tuple[list[dict], str | None]:
+    interval = int(monotonic() // CACHE_TTL_SECONDS)
+    now = datetime.now(timezone.utc)
+    response = _load_feed(SACHET_RSS_URL, interval)
+    if response is None:
+        return [], None
+    alerts, fetched_at = response
+    return [
+        alert
+        for alert in alerts
+        if not alert["expires_at"] or datetime.fromisoformat(alert["expires_at"]) > now
+    ], fetched_at
 
 
 def get_sachet_alerts() -> list[dict]:
-    interval = int(monotonic() // CACHE_TTL_SECONDS)
-    now = datetime.now(timezone.utc)
-    return [
-        alert
-        for alert in _load_feed(SACHET_RSS_URL, interval)
-        if not alert["expires_at"] or datetime.fromisoformat(alert["expires_at"]) > now
-    ]
+    return get_sachet_feed()[0]

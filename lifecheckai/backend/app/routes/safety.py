@@ -19,7 +19,7 @@ from lifecheckai.backend.app.services.redis_service import (
     get_city_data,
     save_city_data,
 )
-from lifecheckai.backend.app.services.firms_service import get_nearby_fires
+from lifecheckai.backend.app.services.firms_service import get_fire_feed
 from lifecheckai.backend.app.services.maps_service import LocationLookupUnavailable, get_coordinates
 from lifecheckai.backend.app.services.maps_service import get_place_from_coordinates
 from lifecheckai.backend.app.services.maps_service import suggest_locations
@@ -61,10 +61,10 @@ def get_city_safety_snapshot(city: str, allow_partial: bool = False, refresh: bo
     if cached and _is_v2_snapshot(cached) and (cached.get("geocoding") or {}).get("source") in {"city_catalog", "google_geocoding"}:
         normalized_cached = _normalize_snapshot_payload(cached, city)
         return {
+            **normalized_cached,
             "source": "realtime_cache",
             "cache_hit": True,
             "realtime_sync": "ok",
-            **normalized_cached,
         }
 
     try:
@@ -93,10 +93,10 @@ def get_city_safety_snapshot(city: str, allow_partial: bool = False, refresh: bo
         save_city_data(city_key, result)
 
     return {
+        **result,
         "source": "live",
         "cache_hit": False,
         "realtime_sync": "ok",
-        **result,
     }
 
 
@@ -188,7 +188,8 @@ def nearby_fires(
     lon: float = Query(..., ge=-180, le=180),
     radius_km: float = Query(300, gt=0),
 ):
-    return {"source": "NASA FIRMS", "fires": get_nearby_fires(lat, lon, radius_km)}
+    fires, available = get_fire_feed(lat, lon, radius_km)
+    return {"source": "NASA FIRMS", "available": available, "fires": fires}
 
 
 def _is_v2_snapshot(snapshot: dict) -> bool:

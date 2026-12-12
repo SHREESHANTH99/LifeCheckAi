@@ -1,18 +1,23 @@
+let fallbackSessionId: string | undefined;
+
 export function getSessionId(): string {
   if (typeof window === "undefined") return "server";
-  let id = sessionStorage.getItem("lifecheck_session");
-  if (!id) {
-    id = `user_${Math.random().toString(36).slice(2, 9)}`;
+  try {
+    const existing = sessionStorage.getItem("lifecheck_session");
+    if (existing) return existing;
+    const id = crypto.randomUUID();
     sessionStorage.setItem("lifecheck_session", id);
+    return id;
+  } catch {
+    return fallbackSessionId ??= crypto.randomUUID();
   }
-  return id;
 }
 
 export interface UserPresence {
   sessionId: string;
   city: string;
-  lat: number;
-  lon: number;
+  lat: number | null;
+  lon: number | null;
   timestamp: number;
   avatar: string;
 }
@@ -41,18 +46,18 @@ export interface ActivityEvent {
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000";
 
-export async function broadcastPresence(presence: UserPresence): Promise<void> {
+export async function broadcastPresence({ city, sessionId, avatar }: Pick<UserPresence, "city" | "sessionId" | "avatar">): Promise<void> {
   await fetch(`${BASE}/realtime/presence`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(presence),
+    body: JSON.stringify({ city, sessionId, avatar }),
   }).catch(() => {});
 }
 
-export async function getActivePResence(): Promise<UserPresence[]> {
+export async function getActivePresence(): Promise<UserPresence[] | null> {
   const res = await fetch(`${BASE}/realtime/presence`).catch(() => null);
-  if (!res?.ok) return [];
-  return res.json();
+  if (!res?.ok) return null;
+  return res.json().catch(() => null);
 }
 
 export async function submitCrowdReport(

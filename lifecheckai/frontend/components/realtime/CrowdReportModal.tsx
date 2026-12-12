@@ -38,11 +38,17 @@ export function CrowdReportModal({ isOpen, onClose, lat, lon, city, onSubmit }: 
   const submit = async () => {
     if (submitting) return;
     setSubmitting(true);
-    await onSubmit({ city, lat, lon, type, description: description.trim() });
-    setSubmitting(false);
-    showToast("success", "Report submitted! Others can see it now.");
-    setDescription("");
-    onClose();
+    try {
+      const saved = await onSubmit({ city, lat, lon, type, description: description.trim() });
+      if (!saved) throw new Error("Report unavailable");
+      showToast("success", "Community report submitted.");
+      setDescription("");
+      onClose();
+    } catch {
+      showToast("error", "Could not submit the report. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -89,7 +95,7 @@ export function CrowdReportModal({ isOpen, onClose, lat, lon, city, onSubmit }: 
               className="w-full h-24 rounded-xl border border-border-default bg-bg-secondary/40 p-3 text-sm outline-none focus:border-accent-blue"
             />
             <div className="mt-2 flex items-center justify-between text-xs text-text-muted">
-              <span>{city}</span>
+              <span>Shared area · {city}</span>
               <span>{count}/120</span>
             </div>
 

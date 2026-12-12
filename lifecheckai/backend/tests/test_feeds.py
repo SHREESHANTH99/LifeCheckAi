@@ -191,7 +191,9 @@ def test_sachet_caches_imd_fallback(monkeypatch):
 
     monkeypatch.setattr(sachet_service.httpx, "get", fetch)
     assert sachet_service.get_sachet_alerts()[0]["title"] == "Fog"
-    assert sachet_service.get_sachet_alerts()[0]["source"] == "NDMA SACHET"
+    alerts, fetched_at = sachet_service.get_sachet_feed()
+    assert alerts[0]["source"] == "IMD"
+    assert fetched_at
     assert calls == [primary, sachet_service.IMD_RSS_URL]
 
 

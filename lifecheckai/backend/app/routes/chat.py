@@ -289,7 +289,7 @@ def _stream_chat_response(payload: ChatStreamRequest) -> StreamingResponse:
                     "action_type": _action_type_from_intent(intent),
                     "safety_guard_triggered": False,
                     "blocked_reason": None,
-                    "location_extracted": city,
+                    "location_extracted": normalized["city"],
                     "intent_detected": intent,
                     "provider": provider,
                     "sources": _grounding_sources(normalized),
@@ -521,8 +521,10 @@ def _grounding_sources(data: dict) -> list[str]:
             sources.append(source)
     if data.get("forecast_timezone") and "Open-Meteo" not in sources:
         sources.append("Open-Meteo")
-    if data.get("ndma_alerts"):
-        sources.append("NDMA SACHET")
+    for alert in data.get("ndma_alerts") or []:
+        official = alert.get("source")
+        if official in {"NDMA SACHET", "IMD"} and official not in sources:
+            sources.append(official)
     if data.get("water"):
         sources.append("CPCB Groundwater")
     return sources

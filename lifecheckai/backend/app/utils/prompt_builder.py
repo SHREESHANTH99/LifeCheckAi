@@ -58,7 +58,7 @@ KEY DATA SNAPSHOT:
 - Avg TDS: {water.get('avg_tds') if water else 'N/A'}
 - Local activity window: {json.dumps(data.get('safe_activity_window'), ensure_ascii=True)}
 - Forecast time zone: {data.get('forecast_timezone') or 'Unavailable'}
-- Relevant NDMA SACHET alerts: {json.dumps(data.get('ndma_alerts') or [], ensure_ascii=True)}
+- Relevant official alerts: {json.dumps(data.get('ndma_alerts') or [], ensure_ascii=True)}
 
 FULL DATA:
 {json.dumps(data, ensure_ascii=True, indent=2)}

@@ -8,7 +8,7 @@ interface DashboardSearchBarProps {
   data: SafetyData | null;
   loading: boolean;
   lastUpdated: Date | null;
-  watcherCount: number;
+  watcherCount: number | null;
   quickCities: string[];
   onSearch: (city: string) => void;
   onLocate: () => void;
@@ -57,7 +57,7 @@ export function DashboardSearchBar({
             <span className="text-text-muted" aria-hidden="true">·</span>
             <span className="text-text-muted">Updated {formatTime(lastUpdated)}</span>
             <span className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full border border-accent-primary/20 bg-accent-primary/10 text-accent-primary text-xs font-semibold uppercase tracking-wider">
-              👥 {watcherCount} live
+              {watcherCount == null ? "Viewer count unavailable" : `${watcherCount} viewers`}
             </span>
             <button
               type="button"

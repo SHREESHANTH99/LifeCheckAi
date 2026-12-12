@@ -61,10 +61,14 @@ def filter_fires(detections: list[dict], lat: float, lon: float, radius_km: floa
 
 
 def get_nearby_fires(lat: float, lon: float, radius_km: float = 300) -> list[dict]:
+    return get_fire_feed(lat, lon, radius_km)[0]
+
+
+def get_fire_feed(lat: float, lon: float, radius_km: float = 300) -> tuple[list[dict], bool]:
     if not NASA_FIRMS_MAP_KEY:
-        return []
+        return [], False
     try:
         detections = _load_fires(int(monotonic() // CACHE_TTL_SECONDS))
     except (httpx.HTTPError, ValueError, csv.Error):
-        return []
-    return filter_fires(detections, lat, lon, radius_km)
+        return [], False
+    return filter_fires(detections, lat, lon, radius_km), True

@@ -42,10 +42,11 @@ export function UserPresenceMarkers({ presence, map }: UserPresenceMarkersProps)
     const maps = googleApi.maps;
 
     presence.forEach((item) => {
+      if (item.lat == null || item.lon == null) return;
       const marker = new maps.Marker({
         map,
         position: { lat: item.lat, lng: item.lon },
-        title: `${item.avatar} ${item.city}`,
+        title: `${item.city} viewer · city centre`,
         label: {
           text: item.avatar,
           color: "#f0f4ff",
