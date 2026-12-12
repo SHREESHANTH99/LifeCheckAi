@@ -36,6 +36,7 @@ export function MetricRail({ data, variants }: { data: SafetyData; variants?: Va
         <h2 className="text-sm font-medium text-text-secondary">Pollen forecast</h2>
         <p className="mt-1 text-2xl font-semibold">{pollen.level === "Unknown" ? "Unavailable" : pollen.level === "None" ? "Reported zero" : pollen.level}</p>
         {pollen.advice && <p className="mt-1 text-xs text-text-secondary">{pollen.advice}</p>}
+        {pollen.source && <p className="mt-1 text-xs text-text-secondary">{sources[pollen.source] ?? pollen.source}</p>}
       </div>
       <div>
         <h2 className="text-sm font-medium text-text-secondary">UV index</h2>

@@ -48,7 +48,7 @@ lifecheckai/frontend/.vercel/
 lifecheckai/frontend/.env
 lifecheckai/frontend/.env.*
 !lifecheckai/frontend/.env.example
-lifecheckai/frontend/*.tsbuildinfo
+*.tsbuildinfo
 
 # -----------------------------
 # Rust / SpaceTimeDB module

@@ -135,7 +135,6 @@ function MapContent() {
   const lon = coordinates?.lon;
   const { presence, crowdReports, activeUserCount, addCrowdReport } = useRealtime({ city: data?.city, lat, lon });
   const [showFires, setShowFires] = useState(false);
-  const [reportOpen, setReportOpen] = useState(false);
   const [mapError, setMapError] = useState("");
   const [map, setMap] = useState<GoogleMapInstance | null>(null);
   const holder = useRef<HTMLDivElement | null>(null);
@@ -235,7 +234,10 @@ function MapContent() {
           <p className="text-text-secondary">{activeUserCount == null ? "Viewer count unavailable" : `${activeUserCount} viewers`}</p>
           {data && lat != null && lon != null && <div className="flex flex-wrap gap-3">
             <label className="flex items-center gap-2"><input type="checkbox" checked={showFires} onChange={event => setShowFires(event.target.checked)} /> NASA FIRMS detections</label>
-            {data.city !== "Selected coordinates" && <button type="button" className="text-accent-primary underline" onClick={() => setReportOpen(true)}>Submit a community report</button>}
+            {data.city !== "Selected coordinates" && lat != null && lon != null && (
+              <CrowdReportModal key={data.city} city={data.city} lat={Number(lat.toFixed(2))}
+                lon={Number(lon.toFixed(2))} onSubmit={addCrowdReport} />
+            )}
           </div>}
           {showFires && data && <p role="status" className="text-text-secondary">{fires.isPending ? "Loading satellite detections…" :
             fires.isError || !fires.data?.available ? "Satellite feed unavailable." : `${fires.data.fires.length} satellite detections returned within 300 km.`}</p>}
@@ -248,8 +250,6 @@ function MapContent() {
         </div>
       </div>
     </div>
-    {reportOpen && data && lat != null && lon != null && <CrowdReportModal isOpen onClose={() => setReportOpen(false)} city={data.city}
-      lat={Number(lat.toFixed(2))} lon={Number(lon.toFixed(2))} onSubmit={addCrowdReport} />}
   </div>;
 }
 

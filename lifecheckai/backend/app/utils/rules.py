@@ -116,7 +116,7 @@ def weather_safety(temp: float | None, condition: str = "") -> dict:
         return {
             "level": "Normal",
             "safe": True,
-            "advice": "Weather conditions are normal. Safe to go outside."
+            "advice": "No temperature or weather threshold was exceeded."
         }
 
 
@@ -144,27 +144,6 @@ def pollen_safety(pollen_data: dict | None) -> dict:
         advice += " Some pollen types were not reported."
     return {"level": level, "advice": advice, "missing_types": missing}
 
-    # Find highest pollen level
-    max_level = 0
-    worst_type = "Unknown"
-
-    for ptype, info in pollen_data.items():
-        level = info.get("level") or 0
-        if level > max_level:
-            max_level = level
-            worst_type = ptype
-
-    if max_level == 0:
-        return {"level": "None", "advice": "No significant pollen. Safe for allergy sufferers."}
-    elif max_level <= 2:
-        return {"level": "Low", "advice": f"Low {worst_type} pollen. Allergy sufferers can go out with minimal precaution."}
-    elif max_level <= 3:
-        return {"level": "Moderate", "advice": f"Moderate {worst_type} pollen. Take antihistamines before going out."}
-    elif max_level <= 4:
-        return {"level": "High", "advice": f"High {worst_type} pollen. Allergy sufferers should limit outdoor time."}
-    else:
-        return {"level": "Very High", "advice": f"Very high {worst_type} pollen. Stay indoors if allergic."}
-
 
 # ─────────────────────────────────────────
 # OVERALL SAFETY SCORE
@@ -186,7 +165,7 @@ def overall_safety(air: dict, weather: dict, pollen: dict) -> dict:
         return {
             "verdict": "UNSAFE",
             "color": "red",
-            "summary": "One or more conditions make it unsafe to go outside."
+            "summary": "One or more available readings indicate elevated outdoor risk."
         }
     elif pollen.get("level") in {"High", "Very High"}:
         return {

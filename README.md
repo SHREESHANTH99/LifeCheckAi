@@ -30,8 +30,8 @@ flowchart LR
 | Water chemical risk, station GroupKFold ROC-AUC | **0.8982** | Mean of five station-disjoint folds |
 | Open-Meteo PM2.5, raw → corrected MAE | **46.36 → 37.74 µg/m³** | **18.6% reduction** on a chronological holdout across four cities |
 | BIS rule layer, covered breach cases | **0 false negatives in 10 tests** | Deterministic boundary cases for microbiological and chemical violations |
-| Backend pytest | **80 passed** | Includes 15 guardrail and provider-fallback cases |
-| Frontend Vitest | **13 passed** | Four test files, TypeScript and Next.js 16.2.2 production build passed |
+| Backend pytest | **84 passed** | Includes city resolution, provider fallback, and presence privacy |
+| Frontend Vitest | **19 passed** | Seven test files including stale city responses, forecast outages, and interrupted chat |
 
 The temporal split trains on 3,017 station pairs with outcome years through 2022, including 2021 to 2022 pairs. The holdout contains only 2024 outcomes. Numeric readings determine the labels. The measured breach rate was 59.46% in the training pairs and 33.41% in the holdout. The station-disjoint split measures generalization to held-out stations, with training observations available across the sampled years.
 
@@ -51,6 +51,33 @@ docker compose up --build
 Open the [dashboard](http://localhost:3000/dashboard) or the [API docs](http://localhost:8000/docs). Set deployment credentials as environment variables using the [backend example](lifecheckai/backend/.env.example) and [frontend example](lifecheckai/frontend/.env.example). Optional feeds degrade when credentials are absent. Google Maps rendering requires a browser-restricted Google Maps key.
 
 To start a local Redis instance alongside the app, set `REDIS_URL=redis://redis:6379` in the Compose environment and run `docker compose --profile local-redis up --build`. For Upstash, set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in the backend environment.
+
+### Keyless local review on Windows
+
+Use Python 3.12 and Node.js 22. From the repository root in PowerShell, create the virtual environment if needed and start the API.
+
+```powershell
+py -3.12 -m venv lifecheckai/backend/venv
+.\lifecheckai\backend\venv\Scripts\python.exe -m pip install -r lifecheckai/backend/requirements.txt pytest
+$env:PYTHON_DOTENV_DISABLED = '1'
+$env:AUTO_TRAIN_ON_STARTUP = 'false'
+$env:ENABLE_SCHEDULER = 'false'
+$env:ALLOWED_ORIGINS = 'http://localhost:3100,http://127.0.0.1:3100'
+.\lifecheckai\backend\venv\Scripts\python.exe -m uvicorn lifecheckai.backend.app.main:app --host 127.0.0.1 --port 8101
+```
+
+In a second PowerShell window from the repository root, build and serve the frontend.
+
+```powershell
+Set-Location lifecheckai/frontend
+$env:NEXT_PUBLIC_API_BASE_URL = 'http://127.0.0.1:8101'
+$env:NEXT_PUBLIC_LIFECHECK_KEYLESS = '1'
+npm ci
+npm run build
+npm run start -- --hostname 127.0.0.1 --port 3100
+```
+
+Open [LifeCheck AI](http://127.0.0.1:3100) and [API health](http://127.0.0.1:8101/health). Keyless mode uses the included city catalog and water assets, the public Open-Meteo and official alert feeds when reachable, and a deterministic chat fallback. The map keeps its city list without Google Maps. FIRMS detections require a NASA FIRMS key.
 
 ## API endpoints
 

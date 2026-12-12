@@ -265,12 +265,6 @@ function DashboardPageContent() {
           {/* AQI / Temp / Pollen / UV rail */}
           <MetricRail data={data} variants={itemVariants} />
           {error && <p role="status" className="text-sm text-warning">{error}</p>}
-          {alertCount > 0 && (
-            <button type="button" onClick={() => setAlertsDialogOpen(true)}
-              className="self-start rounded-md border border-border-default px-3 py-2 text-sm text-text-secondary">
-              View {alertCount} condition {alertCount === 1 ? "flag" : "flags"}
-            </button>
-          )}
 
           <nav aria-label="More about this city" className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
             <Link className="text-accent-primary underline underline-offset-4" href={`/map?city=${encodeURIComponent(data.city)}`}>Hazard map</Link>
@@ -280,6 +274,19 @@ function DashboardPageContent() {
           </nav>
 
           <SafetyTimeline currentData={data} />
+          {Object.keys(data.air_quality.pollutants).length > 0 && (
+            <details className="border-b border-border-default pb-4">
+              <summary className="cursor-pointer font-medium">Pollutant readings</summary>
+              <dl className="mt-3 grid grid-cols-2 gap-3 text-sm tabular-nums sm:grid-cols-4">
+                {Object.entries(data.air_quality.pollutants).map(([name, reading]) => (
+                  <div key={name}>
+                    <dt className="text-text-secondary">{name.toUpperCase()}</dt>
+                    <dd>{reading.value.toLocaleString("en-IN")} {reading.units}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+          )}
 
           {/* Profile + Voice settings strip */}
           <motion.div variants={itemVariants} className="card !p-0 overflow-hidden mb-2">
@@ -326,6 +333,10 @@ function DashboardPageContent() {
               onOpenChange={setAlertsDialogOpen}
               title={`Active Alerts — ${data.city}`}
               description={`${data.alerts.length} alert${data.alerts.length !== 1 ? "s" : ""} detected for your current location.`}
+              trigger={<button type="button"
+                className="self-start rounded-md border border-border-default px-3 py-2 text-sm text-text-secondary">
+                View {alertCount} condition {alertCount === 1 ? "flag" : "flags"}
+              </button>}
             >
               <ul className="flex flex-col gap-3 max-h-80 overflow-y-auto pr-1">
                 {data.alerts.map((alert, i) => (

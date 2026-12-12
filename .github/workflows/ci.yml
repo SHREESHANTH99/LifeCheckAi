@@ -24,4 +24,4 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: lifecheckai/frontend/package-lock.json
-      - run: npm ci && npx tsc --noEmit && npm test && npm run build
+      - run: npm ci && npx tsc --noEmit && npm test && npm run lint && npm run build
