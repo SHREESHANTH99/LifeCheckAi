@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -13,14 +14,13 @@ from lifecheckai.backend.app.models.safety_model import (
     Water,
     Weather,
 )
-from lifecheckai.backend.app.services.air_service import get_air_quality
+from lifecheckai.backend.app.services.air_service import get_air_quality, get_map_air_quality
 from lifecheckai.backend.app.services.redis_service import (
     get_all_cities,
-    get_city_data,
     save_city_data,
 )
 from lifecheckai.backend.app.services.firms_service import get_fire_feed
-from lifecheckai.backend.app.services.maps_service import LocationLookupUnavailable, get_coordinates
+from lifecheckai.backend.app.services.maps_service import CAPITALS, get_coordinates
 from lifecheckai.backend.app.services.maps_service import get_place_from_coordinates
 from lifecheckai.backend.app.services.maps_service import suggest_locations
 from lifecheckai.backend.app.services.open_meteo_service import get_forecast
@@ -33,6 +33,7 @@ from lifecheckai.backend.app.services.runtime_state import (
 from lifecheckai.backend.app.services.water_service import analyze_trend, get_state_data
 from lifecheckai.backend.app.services.weather_service import get_weather
 from lifecheckai.backend.app.utils.alerts import generate_alerts
+from lifecheckai.backend.app.utils.ttl_cache import TTLCache
 from lifecheckai.backend.app.utils.rules import (
     air_safety,
     aqi_safety_score,
@@ -42,6 +43,11 @@ from lifecheckai.backend.app.utils.rules import (
 )
 
 router = APIRouter(prefix="/api", tags=["Safety"])
+_snapshots = TTLCache(256, 300)
+_feeds = ThreadPoolExecutor(max_workers=12, thread_name_prefix="safety-feed")
+MAP_CITIES = {
+    city: CAPITALS[city][2:] for city in ("Delhi", "Mumbai", "Bengaluru", "Chennai", "Kolkata", "Hyderabad")
+} | {"Pune": (18.5204, 73.8567)}
 
 
 def _predict_aqi(history: list[int | float]) -> str:
@@ -57,39 +63,17 @@ def _predict_aqi(history: list[int | float]) -> str:
 def get_city_safety_snapshot(city: str, allow_partial: bool = False, refresh: bool = False) -> dict:
     city_key = city.strip().lower()
 
-    cached = None if refresh else get_city_data(city_key)
-    if cached and _is_v2_snapshot(cached) and (cached.get("geocoding") or {}).get("source") in {"city_catalog", "google_geocoding"}:
-        normalized_cached = _normalize_snapshot_payload(cached, city)
-        return {
-            **normalized_cached,
-            "source": "realtime_cache",
-            "cache_hit": True,
-            "realtime_sync": "ok",
-        }
-
-    try:
-        coords = get_coordinates(city)
-    except LocationLookupUnavailable as exc:
-        raise HTTPException(503, "City lookup is unavailable. Try Delhi, Mumbai or another listed city.") from exc
+    cached = None if refresh else _snapshots.get(city_key)
+    if cached:
+        return {**cached, "source": "realtime_cache", "cache_hit": True, "realtime_sync": "ok"}
+    coords = get_coordinates(city)
     if not coords:
         raise HTTPException(status_code=404, detail=f"No matching place in India for '{city}'. Try a nearby city.")
 
-    lat = coords["lat"]
-    lon = coords["lon"]
-
-    weather_data = get_weather(lat, lon)
-    air_data = get_air_quality(lat, lon)
-    pollen_data = get_pollen(lat, lon)
-
-    result = _build_snapshot(
-        city=coords["city"],
-        coords=coords,
-        weather_data=weather_data,
-        air_data=air_data,
-        pollen_data=pollen_data,
-    )
-
-    if air_data or weather_data:
+    result = _fetch_snapshot(coords)
+    if result["air"]["aqi"] is not None and result["weather"]["temp"] is not None:
+        _snapshots.put(city_key, result)
+    if result["air"]["aqi"] is not None or result["weather"]["temp"] is not None:
         save_city_data(city_key, result)
 
     return {
@@ -100,8 +84,15 @@ def get_city_safety_snapshot(city: str, allow_partial: bool = False, refresh: bo
     }
 
 
+def _fetch_snapshot(coords: dict) -> dict:
+    lat, lon = coords["lat"], coords["lon"]
+    weather, air, pollen = (_feeds.submit(provider, lat, lon) for provider in (get_weather, get_air_quality, get_pollen))
+    return _build_snapshot(city=coords["city"], coords=coords, weather_data=weather.result(),
+                           air_data=air.result(), pollen_data=pollen.result())
+
+
 @router.get("/check-safety", response_model=SafetyResponse)
-def check_safety(city: str = Query(..., description="City name to check safety for")):
+def check_safety(city: str = Query(..., min_length=1, max_length=120, description="Indian place, PIN or coordinates")):
     payload = get_city_safety_snapshot(city)
     return SafetyResponse(**payload)
 
@@ -114,33 +105,12 @@ def check_safety_by_coordinates(
     resolved = get_place_from_coordinates(lat, lon)
     if resolved is None:
         raise HTTPException(404, "This location is outside the supported area. Search for an Indian city.")
-    city = resolved["city"]
-
-    weather_data = get_weather(lat, lon)
-    air_data = get_air_quality(lat, lon)
-    pollen_data = get_pollen(lat, lon)
-
-    coords = {
-        "lat": lat,
-        "lon": lon,
-        "formatted_address": resolved.get("formatted_address") or city,
-        "geocoding": resolved.get("geocoding")
-        or {
-            "provider": "coordinate_input",
-            "match": "precise",
-            "confidence": 1.0,
-            "source": "browser_geolocation",
-        },
-    }
-
-    payload = _build_snapshot(
-        city=city,
-        coords=coords,
-        weather_data=weather_data,
-        air_data=air_data,
-        pollen_data=pollen_data,
-    )
-
+    key = (lat, lon)
+    if cached := _snapshots.get(key):
+        return SafetyResponse(**{**cached, "cache_hit": True})
+    payload = _fetch_snapshot(resolved)
+    if payload["air"]["aqi"] is not None and payload["weather"]["temp"] is not None:
+        _snapshots.put(key, payload)
     return SafetyResponse(**payload)
 
 
@@ -157,12 +127,21 @@ def live_cities():
     }
 
 
+@router.get("/cities/aqi")
+async def map_city_aqi():
+    results = await get_map_air_quality(list(MAP_CITIES.values()))
+    return {"cities": [
+        {"city": city, "air": Air(**(result if isinstance(result, dict) else {}))}
+        for city, result in zip(MAP_CITIES, results)
+    ]}
+
+
 @router.get("/location-suggestions")
-def location_suggestions(
-    q: str = Query(..., min_length=2, description="Partial city/location query"),
+async def location_suggestions(
+    q: str = Query(..., min_length=2, max_length=120, description="Partial city/location query"),
     limit: int = Query(8, ge=1, le=12),
 ):
-    suggestions = suggest_locations(q, limit)
+    suggestions = await suggest_locations(q, limit)
     return {
         "query": q,
         "count": len(suggestions),
@@ -261,7 +240,7 @@ def _build_snapshot(
         dominant_pollutant=air_data.get("dominant_pollutant") if air_data else None,
         **{key: air_data[key] for key in (
             "source", "aqi_basis", "observed_at", "model_valid_at", "fetched_at",
-            "station_name", "station_distance_km", "pollutants",
+            "station_name", "station_distance_km", "provenance", "pollutants",
         ) if air_data and key in air_data},
     )
     weather = Weather(

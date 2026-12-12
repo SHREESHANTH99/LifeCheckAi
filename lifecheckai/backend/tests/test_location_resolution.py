@@ -1,66 +1,108 @@
-from pathlib import Path
-import sys
+import asyncio
 
+import httpx
 import pytest
 from fastapi import HTTPException
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from lifecheckai.backend.app.routes import safety
 from lifecheckai.backend.app.services import maps_service
 
 
 @pytest.fixture(autouse=True)
-def clear_geocoding_cache():
-    maps_service._get_coordinates_cached.cache_clear()
+def isolation(monkeypatch):
+    maps_service._resolved.clear()
+    maps_service._provider_cache.clear()
+    monkeypatch.setattr(maps_service, "GOOGLE_MAPS_API_KEY", "")
     yield
-    maps_service._get_coordinates_cached.cache_clear()
+    maps_service._resolved.clear()
+    maps_service._provider_cache.clear()
 
 
-def test_unknown_without_provider_never_resolves_to_unrelated_coordinates(monkeypatch):
-    monkeypatch.setattr(maps_service, "GOOGLE_API_KEY", "")
-    monkeypatch.setattr(safety, "get_city_data", lambda _: None)
+def test_unknown_never_reaches_environment_feeds(monkeypatch):
     monkeypatch.setattr(safety, "get_weather", lambda *_: pytest.fail("unresolved coordinates reached weather"))
-    monkeypatch.setattr(safety, "save_city_data", lambda *_: pytest.fail("failed lookup was cached"))
-    assert maps_service._mock_payload("Unfindable City") is None
     with pytest.raises(HTTPException) as failure:
-        safety.get_city_safety_snapshot("Unfindable City")
-    assert failure.value.status_code == 503
-    assert maps_service.get_coordinates("new DELHI")["geocoding"]["source"] == "city_catalog"
+        safety.get_city_safety_snapshot("XyzNotARealCity999")
+    assert failure.value.status_code == 404
 
 
-def test_timeout_and_no_match_are_distinct_and_do_not_poison_cache(monkeypatch):
-    monkeypatch.setattr(maps_service, "GOOGLE_API_KEY", "fixture-key")
-    fixture = {
-        "status": "OK",
-        "results": [{
-            "formatted_address": "Jaipur, Rajasthan, India",
-            "geometry": {"location": {"lat": 26.9, "lng": 75.8}},
-            "address_components": [
-                {"types": ["locality"], "long_name": "Jaipur"},
-                {"types": ["country"], "short_name": "IN"},
-            ],
-        }],
-    }
-    responses = iter([None, {"status": "ZERO_RESULTS"}, fixture])
-    monkeypatch.setattr(maps_service, "_request_geocode", lambda _: next(responses))
-    with pytest.raises(maps_service.LocationLookupUnavailable):
-        maps_service.get_coordinates("jaipur")
-    assert maps_service.get_coordinates("jaipur") is None
-    assert maps_service.get_coordinates("jaipur")["city"] == "Jaipur"
-    assert maps_service.get_coordinates("Jaipur")["city"] == "Jaipur"
+def test_google_denial_falls_through_to_open_meteo_and_caches_pin(monkeypatch):
+    requests = []
+    monkeypatch.setattr(maps_service, "GOOGLE_MAPS_API_KEY", "fixture-key")
+
+    async def request(_, url, params):
+        requests.append(url)
+        if url == maps_service.GOOGLE_URL:
+            return {"status": "REQUEST_DENIED"}
+        assert params == {"name": "110001", "count": 10, "language": "en", "format": "json", "countryCode": "IN"}
+        return {"results": [
+            {"name": "New Delhi", "latitude": 28.63, "longitude": 77.22, "admin1": "Delhi", "country_code": "IN"},
+            {"name": "Dhaka", "latitude": 23.8, "longitude": 90.4, "population": 1000000, "country_code": "BD"},
+        ]}
+
+    monkeypatch.setattr(maps_service, "_request", request)
+    match = maps_service.get_coordinates("110001")
+    assert match["city"] == "New Delhi"
+    assert match["resolution_source"] == "open_meteo"
+    assert match["geocoding"]["match"] == "postal_code"
+    assert maps_service.get_coordinates("110001") == match
+    assert requests == [maps_service.GOOGLE_URL, maps_service.OPEN_METEO_URL]
 
 
-def test_reverse_lookup_refuses_outside_service_area(monkeypatch):
-    monkeypatch.setattr(maps_service, "GOOGLE_API_KEY", "")
-    assert maps_service.get_place_from_coordinates(51.5, -0.12) is None
-    assert maps_service.get_place_from_coordinates(28.61, 77.21)["city"] == "Delhi"
+@pytest.mark.parametrize(("query", "name"), [("Goralhpur", "Gorakhpur"), ("Gwalor", "Gwalior")])
+def test_offline_typo_recovery(monkeypatch, query, name):
+    async def unavailable(*_):
+        return None
+
+    monkeypatch.setattr(maps_service, "_request", unavailable)
+    place = maps_service.get_coordinates(query)
+    assert place["city"] == name
+    assert place["resolution_source"] == "cgwb_gazetteer"
+
+
+def test_coordinate_input_bypasses_network(monkeypatch):
+    async def unexpected(*_):
+        pytest.fail("coordinate input reached geocoding provider")
+
+    monkeypatch.setattr(maps_service, "_request", unexpected)
+    place = maps_service.get_coordinates(" 28.61 , 77.21 ")
+    assert (place["lat"], place["lon"], place["resolution_source"]) == (28.61, 77.21, "coordinate_input")
+    assert maps_service.get_coordinates("51.5, -0.12") is None
+
+
+def test_autocomplete_merges_provider_with_cgwb_prefix(monkeypatch):
+    async def request(*_):
+        return {"results": [
+            {"name": "Gwalior", "latitude": 26.2, "longitude": 78.2, "admin1": "Madhya Pradesh",
+             "admin2": "Gwalior", "country_code": "IN"},
+        ]}
+
+    monkeypatch.setattr(maps_service, "_request", request)
+    asyncio.run(maps_service._remote_suggestions("Gwa"))
+    results = asyncio.run(maps_service.suggest_locations("Gwa"))
+    assert results[0]["city"] == "Gwalior"
+    assert results[0]["resolution_source"] == "open_meteo"
+    assert sum(row["city"] == "Gwalior" and row["district"] == "Gwalior" for row in results) == 1
+    assert any(row["resolution_source"] == "cgwb_gazetteer" for row in results)
+
+
+def test_postal_prefix_and_exact_pin_work_offline(monkeypatch):
+    async def unavailable(*_):
+        return None
+
+    monkeypatch.setattr(maps_service, "_request", unavailable)
+    place = maps_service.get_coordinates("110001")
+    assert place["resolution_source"] == "india_post"
+    assert place["postal_code"] == "110001"
+    assert 28.59 < place["lat"] < 28.66 and 77.19 < place["lon"] < 77.25
+    results = asyncio.run(maps_service.suggest_locations("11000"))
+    assert any(row["postal_code"] == "110001" for row in results)
+    assert maps_service.get_coordinates("999999") is None
 
 
 def test_presence_uses_city_center_and_sanitizes_legacy_coordinates(monkeypatch):
     from lifecheckai.backend.app.routes import realtime
 
-    center = maps_service._mock_payload("Delhi")
+    center = maps_service.public_city_center("Delhi")
     stored = {}
     monkeypatch.setattr(realtime.state_store, "get", stored.get)
     monkeypatch.setattr(realtime.state_store, "put", lambda key, value, _: stored.update({key: value}))

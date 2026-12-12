@@ -130,6 +130,10 @@ def _model_timestamp(payload: dict, current: dict) -> str | None:
 
 def get_open_meteo_weather(lat: float, lon: float) -> dict | None:
     payload = _load(WEATHER_URL, lat, lon)
+    if payload is None:
+        payload = _current(WEATHER_URL, {
+            "latitude": lat, "longitude": lon, "current": ",".join((*WEATHER_FIELDS, "is_day")),
+        })
     current = (payload or {}).get("current") or {}
     if current.get("temperature_2m") is None:
         return None
@@ -151,13 +155,56 @@ def get_open_meteo_weather(lat: float, lon: float) -> dict | None:
     }
 
 
-def get_open_meteo_air(lat: float, lon: float) -> dict | None:
-    payload = _load(AIR_URL, lat, lon)
-    current = (payload or {}).get("current") or {}
+def _current_payload(url: str, params: dict, timeout: float = 4.0) -> dict | list | None:
+    try:
+        response = httpx.get(url, params=params, timeout=timeout)
+        response.raise_for_status()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError):
+        return None
+    return payload if isinstance(payload, (dict, list)) else None
+
+
+def _current(url: str, params: dict) -> dict | None:
+    payload = _current_payload(url, params)
+    if not isinstance(payload, dict) or not isinstance(payload.get("current"), dict):
+        return None
+    payload["_fetched_at"] = datetime.now(timezone.utc).isoformat()
+    return payload
+
+
+def _air_reading(payload: dict | None, fetched_at: str) -> dict | None:
+    current = payload.get("current") if payload else None
+    if not isinstance(current, dict):
+        return None
     estimated = particulate_air_quality({field: current.get(field) for field in AIR_FIELDS}, "open_meteo")
     if estimated is None:
         return None
-    return {**estimated, "model_valid_at": _model_timestamp(payload, current), "fetched_at": payload.get("_fetched_at")}
+    return {**estimated, "model_valid_at": _model_timestamp(payload, current),
+            "fetched_at": fetched_at}
+
+
+def get_open_meteo_air(lat: float, lon: float) -> dict | None:
+    params = {"latitude": lat, "longitude": lon, "domains": "cams_global"}
+    payload = _current(AIR_URL, {**params, "current": ",".join(AIR_FIELDS)})
+    if reading := _air_reading(payload, datetime.now(timezone.utc).isoformat()):
+        return reading
+    payload = _current(AIR_URL, {**params, "cell_selection": "nearest", "current": "pm2_5,pm10"})
+    return _air_reading(payload, datetime.now(timezone.utc).isoformat())
+
+
+def get_open_meteo_air_batch(points: list[tuple[float, float]]) -> dict[tuple[float, float], dict]:
+    payload = _current_payload(AIR_URL, {
+        "latitude": ",".join(str(lat) for lat, _ in points),
+        "longitude": ",".join(str(lon) for _, lon in points),
+        "domains": "cams_global", "current": "pm2_5,pm10",
+    }, timeout=2.5)
+    rows = payload if isinstance(payload, list) else [payload]
+    if len(rows) != len(points):
+        return {}
+    fetched_at = datetime.now(timezone.utc).isoformat()
+    return {point: reading for point, row in zip(points, rows)
+            if isinstance(row, dict) and (reading := _air_reading(row, fetched_at)) is not None}
 
 
 def _forecast_risk(aqi: int, heat: float, uv: float, condition: str) -> tuple[float, str, str]:

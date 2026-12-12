@@ -7,7 +7,7 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from lifecheckai.backend.app.services.redis_service import get_all_cities, state_store
-from lifecheckai.backend.app.services.maps_service import _mock_payload
+from lifecheckai.backend.app.services.maps_service import public_city_center
 from lifecheckai.backend.app.utils.rules import haversine_km
 
 router = APIRouter(prefix="/realtime", tags=["Realtime"])
@@ -46,7 +46,7 @@ def _add_activity(event_type: str, city: str, session_id: str, avatar: str, mess
 def post_presence(payload: PresencePayload):
     key = "presence:" + payload.sessionId
     prior = state_store.get(key)
-    city_center = _mock_payload(payload.city)
+    city_center = public_city_center(payload.city)
     public_center = {key: city_center[key] for key in ("lat", "lon")} if city_center else {}
     state_store.put(key, {**payload.model_dump(), **public_center, "timestamp": _now_ms()}, PRESENCE_TTL)
     if not prior or prior["city"] != payload.city:
@@ -59,7 +59,7 @@ def get_presence():
     rows = state_store.items("presence")
     result = []
     for row in rows:
-        center = _mock_payload(row["city"])
+        center = public_city_center(row["city"])
         result.append({**row, "lat": center["lat"] if center else None, "lon": center["lon"] if center else None})
     return result
 

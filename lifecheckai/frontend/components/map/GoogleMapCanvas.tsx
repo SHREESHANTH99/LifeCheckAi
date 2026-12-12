@@ -12,6 +12,8 @@ interface GoogleMapCanvasProps {
   presence: UserPresence[];
   crowdReports: CrowdReport[];
   mapInstance: unknown;
+  lat?: number;
+  lon?: number;
 }
 
 export function GoogleMapCanvas({
@@ -21,25 +23,25 @@ export function GoogleMapCanvas({
   presence,
   crowdReports,
   mapInstance,
+  lat,
+  lon,
 }: GoogleMapCanvasProps) {
+  const preview = lat != null && lon != null && new URLSearchParams({
+    bbox: [lon - 0.3, lat - 0.2, lon + 0.3, lat + 0.2].join(","),
+    marker: [lat, lon].join(","),
+    layer: "mapnik",
+  }).toString();
   return (
     <div className="relative overflow-hidden rounded-xl border border-border-default">
-      {apiKey ? (
+      {apiKey && !mapInitError ? (
         <div className="relative h-[320px] w-full sm:h-[480px]">
           <div ref={mapHolderRef} className="w-full h-full" />
-          {mapInitError && (
-            <div className="absolute inset-0 bg-bg-primary/80 flex items-center justify-center">
-              <div className="text-center px-6 glass p-6 rounded-2xl">
-                <p className="text-sm text-unsafe">{mapInitError}</p>
-                <p className="text-xs text-text-muted mt-2">
-                  Please verify your Google Maps key.
-                </p>
-              </div>
-            </div>
-          )}
           <UserPresenceMarkers presence={presence} map={mapInstance} />
           <CrowdReportMarkers reports={crowdReports} map={mapInstance} />
         </div>
+      ) : preview ? (
+        <iframe title="Map of the selected location" className="h-[320px] w-full sm:h-[480px]"
+          src={`https://www.openstreetmap.org/export/embed.html?${preview}`} loading="lazy" />
       ) : (
         <div className="bg-bg-card p-5">
           <div className="space-y-2">

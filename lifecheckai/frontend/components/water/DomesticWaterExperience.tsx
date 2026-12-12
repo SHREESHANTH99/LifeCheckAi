@@ -2,36 +2,34 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api/client";
-import { getDomesticWater, type DomesticWater } from "@/lib/api/domesticWater";
+import { getDomesticWater, type DomesticWater, type DomesticWaterQuery } from "@/lib/api/domesticWater";
+import { searchIndianLocations } from "@/lib/api/safety";
+import { SearchBar } from "@/components/ui/SearchBar";
 import { DomesticWaterChemistry } from "./DomesticWaterChemistry";
 import { DomesticWaterProvenance, SurfaceRiverCard } from "./DomesticWaterSources";
 import { HouseholdImpact } from "./HouseholdImpact";
 
 const cities = ["Delhi", "Bengaluru", "Jaipur", "Chennai", "Hyderabad", "Jabalpur"];
-const cityCentres = new Map([
-  ["jaipur", { label: "Jaipur", lat: 26.9124, lon: 75.7873 }],
-  ["jabalpur", { label: "Jabalpur", lat: 23.1815, lon: 79.9864 }],
-]);
-type Search = { city: string };
+type Search = { label: string; query: DomesticWaterQuery };
 type Result = { search: Search } & (
   | { kind: "ready"; report: DomesticWater }
   | { kind: "error"; coverage: boolean }
 );
 
 export function DomesticWaterExperience({ initialCity }: { initialCity: string }) {
-  const [city, setCity] = useState(initialCity);
-  const [search, setSearch] = useState<Search>({ city: initialCity });
+  const [search, setSearch] = useState<Search>({ label: initialCity, query: { city: initialCity } });
   const [result, setResult] = useState<Result | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState("");
+  const locationRequest = useRef(0);
   const latest = useRef<AbortController | null>(null);
   const visible = result?.search === search ? result : null;
-  const centre = cityCentres.get(search.city.toLowerCase());
 
   useEffect(() => {
     const controller = new AbortController();
     latest.current = controller;
     const isCurrent = () => latest.current === controller && !controller.signal.aborted;
-    const query = centre ? { lat: centre.lat, lon: centre.lon } : search;
-    void getDomesticWater(query, controller.signal).then(
+    void getDomesticWater(search.query, controller.signal).then(
       report => { if (isCurrent()) setResult({ search, kind: "ready", report }); },
       error => {
         if (!isCurrent()) return;
@@ -40,14 +38,40 @@ export function DomesticWaterExperience({ initialCity }: { initialCity: string }
       },
     );
     return () => controller.abort();
-  }, [search, centre]);
+  }, [search]);
+
+  useEffect(() => () => { locationRequest.current += 1; }, []);
+
+  function runSearch(next: Search) {
+    locationRequest.current += 1;
+    setLocating(false);
+    setLocationError("");
+    latest.current?.abort();
+    setSearch(next);
+  }
 
   function choose(nextCity: string) {
     const trimmed = nextCity.trim();
-    if (!trimmed) return;
-    latest.current?.abort();
-    setCity(trimmed);
-    setSearch({ city: trimmed });
+    if (trimmed) runSearch({ label: trimmed, query: { city: trimmed } });
+  }
+
+  function locateMe() {
+    const failure = "Location unavailable. Search for a place, PIN code or coordinates.";
+    if (!navigator.geolocation) {
+      setLocationError(failure);
+      return;
+    }
+    const request = ++locationRequest.current;
+    setLocating(true);
+    setLocationError("");
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      if (request !== locationRequest.current) return;
+      runSearch({ label: "your location", query: { lat: coords.latitude, lon: coords.longitude } });
+    }, () => {
+      if (request !== locationRequest.current) return;
+      setLocating(false);
+      setLocationError(failure);
+    }, { timeout: 10_000, maximumAge: 60_000 });
   }
 
   return (
@@ -57,14 +81,10 @@ export function DomesticWaterExperience({ initialCity }: { initialCity: string }
         <p className="max-w-prose text-text-secondary">Check regional groundwater readings and what they may mean for household use.</p>
       </header>
       <section aria-label="Find borewell conditions" className="space-y-3">
-        <form className="flex items-end gap-2" onSubmit={event => { event.preventDefault(); choose(city); }}>
-          <label className="min-w-0 flex-1 text-sm font-medium">
-            Indian city
-            <input value={city} onChange={event => setCity(event.target.value)} maxLength={120} required
-              className="mt-1 block min-h-11 w-full rounded-lg border border-border-default bg-bg-card px-3 text-base" />
-          </label>
-          <button type="submit" className="min-h-11 rounded-lg border border-accent-primary/50 bg-accent-primary/10 px-4 text-sm font-semibold text-accent-primary">Search</button>
-        </form>
+        <SearchBar onSearch={choose} onUseCurrentLocation={locateMe} isLocating={locating}
+          locationLabel="Use my location" placeholder="Search a place, PIN code or coordinates"
+          fetchSuggestions={searchIndianLocations} quickCities={cities} />
+        {locationError && <p role="status" className="text-sm text-text-secondary">{locationError}</p>}
         <div className="flex flex-wrap gap-2" aria-label="Quick city searches">
           {cities.map(quick => (
             <button key={quick} type="button" onClick={() => choose(quick)}
@@ -75,21 +95,26 @@ export function DomesticWaterExperience({ initialCity }: { initialCity: string }
         </div>
       </section>
 
-      {!visible && <p role="status" className="rounded-lg border border-border-default p-4 text-sm text-text-secondary">Loading borewell coverage for {search.city}…</p>}
+      {!visible && <p role="status" className="rounded-lg border border-border-default p-4 text-sm text-text-secondary">Loading borewell coverage for {search.label}…</p>}
       {visible?.kind === "error" && (
         <div role="alert" className="space-y-3 rounded-lg border border-warning/30 p-4 text-sm">
           <p className="text-warning">
             {visible.coverage
-              ? "No CGWB borewell coverage for this location. Try an Indian city or coordinates inside India."
+              ? "No matching location in India. Check the name, PIN code or coordinates."
               : "Borewell data is temporarily unavailable. Try again."}
           </p>
-          {!visible.coverage && <button type="button" onClick={() => choose(search.city)}
+          {!visible.coverage && <button type="button" onClick={() => runSearch({ ...search })}
             className="min-h-9 rounded-md border border-border-default px-3 font-medium text-accent-primary">Retry</button>}
         </div>
       )}
       {visible?.kind === "ready" && (
         <div className="min-w-0 space-y-6">
-          <DomesticWaterProvenance report={visible.report} cityCentre={centre?.label} />
+          {visible.report.coverage_advisory && (
+            <aside aria-label="Regional groundwater coverage" className="rounded-xl border border-border-default bg-bg-card p-4 text-sm leading-relaxed text-text-secondary">
+              {visible.report.coverage_advisory}
+            </aside>
+          )}
+          <DomesticWaterProvenance report={visible.report} />
           <HouseholdImpact report={visible.report} />
           <section aria-labelledby="home-treatment" className="space-y-3">
             <h2 id="home-treatment" className="text-xl font-semibold">Recommended home treatment</h2>

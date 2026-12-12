@@ -9,11 +9,9 @@ import { SearchBar } from "@/components/ui/SearchBar";
 import { CrowdReportModal } from "@/components/realtime/CrowdReportModal";
 import { GoogleMapCanvas } from "@/components/map/GoogleMapCanvas";
 import { useRealtime } from "@/hooks/useRealtime";
-import { getLiveCities, getLocationSuggestions } from "@/lib/api/safety";
-import { parseSafetyResponse } from "@/lib/api/schemas/safety";
+import { getMapCityAqi, searchIndianLocations } from "@/lib/api/safety";
 import { apiClient } from "@/lib/api/client";
 
-const places = ["Delhi", "Mumbai", "Bengaluru", "Chennai", "Kolkata", "Pune", "Hyderabad"];
 const mapKey = process.env.NEXT_PUBLIC_LIFECHECK_KEYLESS === "1" ? "" : process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? "";
 interface FireDetection { latitude: number; longitude: number; acq_date: string; acq_time: string }
 
@@ -121,11 +119,6 @@ function loadGoogleMapsApi(apiKey: string): Promise<GoogleMapsAPI> {
   return googleMapsLoader;
 }
 
-async function suggestions(query: string) {
-  const rows = await getLocationSuggestions(query);
-  return rows.flatMap(row => row.city ? [{ value: row.city, subtitle: row.formatted_address }] : []);
-}
-
 function MapContent() {
   const router = useRouter();
   const requested = useSearchParams().get("city") ?? undefined;
@@ -133,21 +126,22 @@ function MapContent() {
   const coordinates = data?.coordinates;
   const lat = coordinates?.lat;
   const lon = coordinates?.lon;
+  const deviceLocation = !requested && ["coordinate_input", "browser_geolocation"].includes(data?.geocoding?.source ?? "");
   const { presence, crowdReports, activeUserCount, addCrowdReport } = useRealtime({ city: data?.city, lat, lon });
   const [showFires, setShowFires] = useState(false);
   const [mapError, setMapError] = useState("");
   const [map, setMap] = useState<GoogleMapInstance | null>(null);
   const holder = useRef<HTMLDivElement | null>(null);
   const google = useRef<GoogleMapsAPI | null>(null);
-  const citiesQuery = useQuery({ queryKey: ["map-city-cache"], queryFn: getLiveCities, staleTime: 60_000, retry: false });
-  const cached = new Map((citiesQuery.data?.cities ?? []).flatMap(row => {
-    try {
-      return [[row.city, parseSafetyResponse(row.data)] as const];
-    } catch {
-      return [];
-    }
-  }));
-  const cities = [...new Set([...places, ...cached.keys()])];
+  const citiesQuery = useQuery({
+    queryKey: ["map-city-aqi"], queryFn: ({ signal }) => getMapCityAqi(signal),
+    staleTime: 300_000, refetchInterval: 300_000, retry: 1,
+  });
+  const cities = new Map((citiesQuery.data?.cities ?? []).map(row => [row.city, row.air]));
+  if (data) {
+    const defaultReading = cities.get(data.city);
+    if (data.air_quality.aqi != null || !defaultReading) cities.set(data.city, data.air_quality);
+  }
   const fires = useQuery({
     queryKey: ["fires", lat, lon],
     queryFn: ({ signal }) => apiClient<{ fires: FireDetection[]; available: boolean }>("/api/hazards/fires", {
@@ -202,15 +196,19 @@ function MapContent() {
     </header>
     <div className="grid gap-5 lg:grid-cols-[minmax(16rem,0.85fr)_minmax(0,2fr)]">
       <aside aria-label="City list" className="min-w-0 space-y-3">
-        <SearchBar onSearch={search} placeholder="Search an Indian city" fetchSuggestions={suggestions} />
+        <SearchBar onSearch={search} placeholder="Search a place, PIN code or coordinates" fetchSuggestions={searchIndianLocations} />
+        {citiesQuery.isPending && <p role="status" className="text-sm text-text-secondary">Loading city AQI…</p>}
+        {citiesQuery.isError && <p role="status" className="text-sm text-text-secondary">City AQI feed temporarily unavailable.</p>}
         <ul className="divide-y divide-border-default rounded-xl border border-border-default">
-          {cities.map(city => {
-            const current = cached.get(city);
+          {[...cities].map(([city, current]) => {
+            const badge = current.aqi == null ? "No current reading" : `AQI ${current.aqi}${current.source === "open_meteo" ? " · CAMS" : ""}`;
             return <li key={city}>
-              <button type="button" aria-current={data?.city === city ? "location" : undefined}
-                onClick={() => search(city)} className="flex w-full flex-wrap items-center justify-between gap-x-3 px-3 py-2.5 text-left hover:bg-white/5">
+              <button type="button" aria-label={`${city}, ${badge}`} aria-current={data?.city === city ? "location" : undefined}
+                onClick={() => search(data?.city === city ? requested ?? city : city)} className="flex w-full flex-wrap items-center justify-between gap-x-3 px-3 py-2.5 text-left hover:bg-white/5">
                 <span>{city}</span>
-                <span className="text-xs tabular-nums text-text-secondary">{current?.air_quality.aqi == null ? "AQI unavailable" : `AQI ${current.air_quality.aqi}`}</span>
+                <span title={current.provenance ?? undefined} className="text-xs tabular-nums text-text-secondary">
+                  {badge}
+                </span>
               </button>
             </li>;
           })}
@@ -226,9 +224,16 @@ function MapContent() {
             AQI {data.air_quality.aqi ?? "unavailable"} · {data.air_quality.category} ·{" "}
             {data.weather.temp_celsius == null ? "Temperature unavailable" : `${data.weather.temp_celsius} °C`}
           </p>
-          {data.geocoding?.source !== "browser_geolocation" && <Link className="mt-2 inline-block text-sm text-accent-primary underline" href={`/dashboard?city=${encodeURIComponent(data.city)}`}>Open city dashboard</Link>}
+          {data.air_quality.provenance && <p className="mt-1 text-sm text-text-secondary">{data.air_quality.provenance}</p>}
+          {data.air_quality.station_name && <p className="mt-1 text-sm text-text-secondary">
+            {data.air_quality.station_name}{data.air_quality.station_distance_km == null ? "" : ` · ${data.air_quality.station_distance_km} km away`}
+          </p>}
+          <div className="mt-2 flex flex-wrap gap-3 text-sm text-accent-primary underline">
+            <Link href={`/dashboard?city=${encodeURIComponent(requested ?? data.city)}`}>Open dashboard</Link>
+            <Link href={`/water?city=${encodeURIComponent(requested ?? data.city)}`}>Check groundwater</Link>
+          </div>
         </section>}
-        <GoogleMapCanvas apiKey={mapKey} mapInitError={mapError} mapHolderRef={node => { holder.current = node; }} mapInstance={map} presence={presence} crowdReports={crowdReports} />
+        <GoogleMapCanvas apiKey={mapKey} mapInitError={mapError} mapHolderRef={node => { holder.current = node; }} mapInstance={map} presence={presence} crowdReports={crowdReports} lat={deviceLocation ? undefined : lat} lon={deviceLocation ? undefined : lon} />
         <div className="space-y-2 text-sm">
           <p className="text-text-secondary">Map layers · provider observations, unverified community reports, and NASA FIRMS satellite detections.</p>
           <p className="text-text-secondary">{activeUserCount == null ? "Viewer count unavailable" : `${activeUserCount} viewers`}</p>

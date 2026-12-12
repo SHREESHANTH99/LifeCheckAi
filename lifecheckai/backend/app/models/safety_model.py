@@ -26,6 +26,7 @@ class Air(BaseModel):
     fetched_at: str | None = None
     station_name: str | None = None
     station_distance_km: float | None = None
+    provenance: str | None = None
     pollutants: dict[str, Any] = Field(default_factory=dict)
 
 

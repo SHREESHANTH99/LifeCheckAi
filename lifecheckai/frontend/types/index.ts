@@ -17,6 +17,7 @@ interface ReadingEvidence {
 }
 
 export interface AirQuality extends ReadingEvidence {
+  provenance?: string | null;
   aqi: number;
   category: string;
   dominant_pollutant: string;

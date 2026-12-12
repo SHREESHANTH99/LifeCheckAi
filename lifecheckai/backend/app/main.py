@@ -2,13 +2,16 @@ import asyncio
 import base64
 import io
 import logging
+import os
 import re
+from contextlib import asynccontextmanager, suppress
 from time import monotonic
 import wave
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
 from google import genai
 from google.genai import types
@@ -20,6 +23,7 @@ from lifecheckai.backend.app.config import (
     ELEVENLABS_API_KEY,
     ELEVENLABS_VOICE_ID,
     ENABLE_SCHEDULER,
+    ENVIRONMENT,
     GEMINI_API_KEY,
     GEMINI_TTS_MODEL,
 )
@@ -33,14 +37,31 @@ from lifecheckai.backend.app.services.scheduler import scheduler
 from lifecheckai.backend.app.services.ml_service import get_metrics, train_model, warm_up_model
 from lifecheckai.backend.app.services.open_meteo_service import load_aqi_bias_model
 from lifecheckai.backend.app.services.redis_service import state_metrics
+from lifecheckai.backend.app.services.domestic_water_service import prewarm_domestic_water
+from lifecheckai.backend.app.services.maps_service import warm_gazetteer, warm_postcodes
 from lifecheckai.backend.app.services.water_service import STATIONS_PATH, _load_station_coordinates
 
 logger = logging.getLogger(__name__)
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await asyncio.to_thread(_warm_assets)
+    task = asyncio.create_task(scheduler()) if ENABLE_SCHEDULER else None
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+
 app = FastAPI(
     title="LifeCheck AI API",
     description="Real-time safety and environment assistant",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 limiter = realtime.limiter
@@ -48,17 +69,21 @@ started_at = monotonic()
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-import os
-
 ALLOWED_ORIGINS = [
     origin.strip() 
-    for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,https://life-check-ai.vercel.app").split(",") 
+    for origin in os.getenv("ALLOWED_ORIGINS", "https://life-check-ai.vercel.app").split(",")
     if origin.strip()
 ]
+DEV_ORIGIN_REGEX = None
+if ENVIRONMENT != "production":
+    ALLOWED_ORIGINS.extend(("http://localhost:3000", "http://127.0.0.1:3000"))
+    DEV_ORIGIN_REGEX = r"^http://(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+):3000$"
 
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=DEV_ORIGIN_REGEX,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -210,11 +235,9 @@ def _warm_assets():
         _load_station_coordinates(STATIONS_PATH.stat().st_mtime_ns)
     except (OSError, ValueError):
         logger.warning("Prebuilt station coordinates unavailable.")
-
-
-@app.on_event("startup")
-async def start_scheduler():
-    await asyncio.to_thread(_warm_assets)
-
-    if ENABLE_SCHEDULER:
-        asyncio.create_task(scheduler())
+    for name, warm in (("domestic water", prewarm_domestic_water), ("CGWB gazetteer", warm_gazetteer),
+                       ("India Post PINs", warm_postcodes)):
+        try:
+            warm()
+        except (OSError, ValueError, KeyError):
+            logger.exception("Could not pre-warm %s assets.", name)

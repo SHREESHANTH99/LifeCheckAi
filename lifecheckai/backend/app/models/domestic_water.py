@@ -56,6 +56,8 @@ class ParameterReading(ResponseModel):
     unit: Unit
     basis: Literal["local_idw", "nearest_station", "unavailable"]
     stations_used: int = Field(ge=0, le=5)
+    source_station_count: int = Field(ge=0, le=5)
+    source_station_distances_km: list[float]
     unit_note: str | None = None
 
 
@@ -122,7 +124,11 @@ class DomesticWaterImpactResponse(ResponseModel):
     latitude: float
     longitude: float
     city: str | None
+    resolved_place: str | None
+    resolution_source: Literal["google", "open_meteo", "cgwb_gazetteer", "offline_capital", "coordinate_input", "india_post"]
     nearest_station_km: float
+    coverage_mode: Literal["local_station", "nearby_station", "nearest_regional_fallback"]
+    coverage_advisory: str | None
     spatial_confidence: Literal["low", "medium", "high"]
     station: StationProvenance
     hydrogeology: HydrogeologyContext

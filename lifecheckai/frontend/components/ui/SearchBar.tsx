@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useMemo, useRef, useEffect } from "react";
+import { useState, useCallback, useMemo, useRef, useEffect, useId } from "react";
 import { MapPin, Navigation, Search, Loader2, Clock3, Sparkles, X } from "lucide-react";
 import { trackTaskStart, trackTaskComplete } from "@/lib/telemetry";
 
@@ -24,15 +24,17 @@ interface SearchBarProps {
   inputId?: string;
   isLoading?: boolean;
   isLocating?: boolean;
+  locationLabel?: string;
   className?: string;
   quickCities?: string[];
   showSuggestions?: boolean;
-  fetchSuggestions?: (query: string) => Promise<Array<{ value: string; subtitle?: string }>>;
+  fetchSuggestions?: (query: string, signal?: AbortSignal) => Promise<SuggestionItem[]>;
 }
 
 type SuggestionItem = {
   value: string;
   subtitle?: string;
+  label?: string;
 };
 
 export function SearchBar({
@@ -42,6 +44,7 @@ export function SearchBar({
   inputId,
   isLoading = false,
   isLocating = false,
+  locationLabel = "Use current location",
   className = "",
   quickCities = [],
   showSuggestions = true,
@@ -51,7 +54,9 @@ export function SearchBar({
   const [isFocused, setIsFocused] = useState(false);
   const [remoteSuggestions, setRemoteSuggestions] = useState<SuggestionItem[]>([]);
   const [isFetchingSuggestions, setIsFetchingSuggestions] = useState(false);
-  const requestIdRef = useRef(0);
+  const [highlight, setHighlight] = useState(-1);
+  const listId = useId();
+  const requestRef = useRef<AbortController | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     if (typeof window === "undefined") return [];
@@ -80,39 +85,38 @@ export function SearchBar({
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
       }
+      requestRef.current?.abort();
     };
   }, []);
 
   const requestRemoteSuggestions = useCallback(
     (inputValue: string) => {
-      if (!fetchSuggestions) {
-        setRemoteSuggestions([]);
-        return;
-      }
-
+      requestRef.current?.abort();
+      setHighlight(-1);
+      setRemoteSuggestions([]);
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
       }
 
       const trimmed = inputValue.trim();
-      if (trimmed.length < 2) {
-        setRemoteSuggestions([]);
+      if (!fetchSuggestions || trimmed.length < 2) {
         setIsFetchingSuggestions(false);
         return;
       }
 
       setIsFetchingSuggestions(true);
-      const requestId = ++requestIdRef.current;
+      const controller = new AbortController();
+      requestRef.current = controller;
       debounceTimerRef.current = setTimeout(async () => {
         try {
-          const suggestions = await fetchSuggestions(trimmed);
-          if (requestIdRef.current !== requestId) return;
+          const suggestions = await fetchSuggestions(trimmed, controller.signal);
+          if (controller.signal.aborted) return;
           setRemoteSuggestions(suggestions.slice(0, 8));
         } catch {
-          if (requestIdRef.current !== requestId) return;
+          if (controller.signal.aborted) return;
           setRemoteSuggestions([]);
         } finally {
-          if (requestIdRef.current === requestId) {
+          if (!controller.signal.aborted) {
             setIsFetchingSuggestions(false);
           }
         }
@@ -142,15 +146,6 @@ export function SearchBar({
     },
     [onSearch, persistRecent],
   );
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      handleSubmit();
-    }
-    if (e.key === "Escape") {
-      setIsFocused(false);
-    }
-  };
 
   const suggestions = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -182,12 +177,12 @@ export function SearchBar({
 
     const remote = remoteSuggestions
       .filter((entry) => entry.value)
-      .map((entry) => ({ value: entry.value, subtitle: entry.subtitle } as SuggestionItem));
+      .map((entry) => ({ value: entry.value, subtitle: entry.subtitle, label: entry.label }));
 
-    const localByValue = new Set(scored.map((entry) => entry.value.toLowerCase()));
-    const mergedSuggestions: Array<{ value: string; subtitle?: string }> = [
+    const remoteByValue = new Set(remote.map((entry) => (entry.label ?? entry.value).toLowerCase()));
+    const mergedSuggestions: SuggestionItem[] = [
       ...remote,
-      ...scored.filter((entry) => !localByValue.has(entry.value.toLowerCase())),
+      ...scored.filter((entry) => !remoteByValue.has(entry.value.toLowerCase())),
     ];
 
     const deduped = mergedSuggestions.filter(
@@ -214,6 +209,31 @@ export function SearchBar({
     showSuggestions &&
     isFocused &&
     (suggestions.length > 0 || isFetchingSuggestions || query.trim().length >= 2);
+  const options = [...groupedSuggestions.recent, ...groupedSuggestions.live, ...groupedSuggestions.popular];
+  const optionProps = (entry: SuggestionItem) => {
+    const index = options.indexOf(entry);
+    return { id: `${listId}-${index}`, role: "option", "aria-selected": highlight === index, tabIndex: -1,
+      onMouseDown: (event: React.MouseEvent) => event.preventDefault(), onClick: () => submitSuggestion(entry) };
+  };
+
+  function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!options.length) return;
+      event.preventDefault();
+      setIsFocused(true);
+      const offset = event.key === "ArrowDown" ? 1 : -1;
+      setHighlight(previous => previous < 0 ? (offset === 1 ? 0 : options.length - 1)
+        : (previous + offset + options.length) % options.length);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const selected = showDropdown ? options[highlight] : undefined;
+      if (selected) submitSuggestion(selected);
+      else handleSubmit();
+    } else if (event.key === "Escape") {
+      setHighlight(-1);
+      setIsFocused(false);
+    }
+  }
 
   return (
     <div className="relative w-full">
@@ -228,7 +248,13 @@ export function SearchBar({
           type="text"
           id={inputId}
           aria-label="City name"
+          role={showSuggestions ? "combobox" : undefined}
+          aria-autocomplete={showSuggestions ? "list" : undefined}
+          aria-expanded={showSuggestions ? showDropdown : undefined}
+          aria-controls={showDropdown ? listId : undefined}
+          aria-activedescendant={showDropdown && options[highlight] ? `${listId}-${highlight}` : undefined}
           value={query}
+          maxLength={120}
           onChange={(e) => {
             const nextValue = e.target.value;
             setQuery(nextValue);
@@ -249,7 +275,7 @@ export function SearchBar({
         {query.trim() && !isLoading && (
           <button
             suppressHydrationWarning
-            onClick={() => setQuery("")}
+            onClick={() => { setQuery(""); requestRemoteSuggestions(""); }}
             className="flex items-center justify-center h-8 w-8 rounded-full text-text-muted hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-accent-primary focus-visible:outline-none"
             aria-label="Clear search"
           >
@@ -275,8 +301,8 @@ export function SearchBar({
             onClick={onUseCurrentLocation}
             disabled={isLoading || isLocating}
             className="flex items-center justify-center h-10 w-10 mr-2 rounded-full border-2 border-slate-700/80 text-white hover:border-accent-primary/40 hover:bg-white/5 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
-            aria-label="Use current location"
-            title="Use current location"
+            aria-label={locationLabel}
+            title={locationLabel}
           >
             {isLocating ? <Loader2 size={16} className="animate-spin" /> : <Navigation size={16} />}
           </button>
@@ -289,7 +315,7 @@ export function SearchBar({
             <p className="text-[11px] uppercase tracking-wide text-text-muted">Suggestions</p>
             <p className="text-[11px] text-text-muted">Press Enter to search</p>
           </div>
-          <div className="space-y-3">
+          <div className="space-y-3" id={listId} role="listbox" aria-label="Location suggestions">
             {isFetchingSuggestions && (
               <div className="text-xs text-text-muted flex items-center gap-2">
                 <Loader2 size={12} className="animate-spin" /> Finding locations...
@@ -303,13 +329,10 @@ export function SearchBar({
                   {groupedSuggestions.recent.map((entry) => (
                     <button
                       key={`recent-${entry.value}`}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        submitSuggestion(entry);
-                      }}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border-default bg-bg-secondary/40 text-sm text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer"
+                      {...optionProps(entry)}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border-default bg-bg-secondary/40 text-sm text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer aria-selected:border-accent-primary"
                     >
-                      <span className="truncate">{entry.value}</span>
+                      <span className="truncate">{entry.label ?? entry.value}</span>
                       <Clock3 size={13} className="text-text-muted shrink-0" />
                     </button>
                   ))}
@@ -324,14 +347,11 @@ export function SearchBar({
                   {groupedSuggestions.live.map((entry) => (
                     <button
                       key={`live-${entry.value}-${entry.subtitle || ""}`}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        submitSuggestion(entry);
-                      }}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border-default bg-bg-secondary/40 text-sm text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer"
+                      {...optionProps(entry)}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border-default bg-bg-secondary/40 text-sm text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer aria-selected:border-accent-primary"
                     >
                       <span className="min-w-0">
-                        <span className="truncate block text-text-primary">{entry.value}</span>
+                        <span className="truncate block text-text-primary">{entry.label ?? entry.value}</span>
                         {entry.subtitle && <span className="truncate block text-[11px] text-text-muted">{entry.subtitle}</span>}
                       </span>
                       <MapPin size={13} className="text-accent-primary shrink-0" />
@@ -348,13 +368,10 @@ export function SearchBar({
                   {groupedSuggestions.popular.map((entry) => (
                     <button
                       key={`popular-${entry.value}`}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        submitSuggestion(entry);
-                      }}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border-default bg-bg-secondary/40 text-sm text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer"
+                      {...optionProps(entry)}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border-default bg-bg-secondary/40 text-sm text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer aria-selected:border-accent-primary"
                     >
-                      <span className="truncate">{entry.value}</span>
+                      <span className="truncate">{entry.label ?? entry.value}</span>
                       <Sparkles size={13} className="text-accent-primary shrink-0" />
                     </button>
                   ))}

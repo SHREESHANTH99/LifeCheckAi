@@ -8,7 +8,7 @@ const confidenceStyles = {
 };
 const distance = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
 
-export function DomesticWaterProvenance({ report, cityCentre }: { report: DomesticWater; cityCentre?: string }) {
+export function DomesticWaterProvenance({ report }: { report: DomesticWater }) {
   const { station, hydrogeology: hydro } = report;
   const slope = hydro.gwl_depletion_slope_m_per_yr;
   const aquifers = [...new Set([hydro.aquifer_pas_name, hydro.aquifer_mas_name].filter(Boolean))];
@@ -17,14 +17,11 @@ export function DomesticWaterProvenance({ report, cityCentre }: { report: Domest
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="borewell-location" className="break-words text-xl font-semibold">
-            {report.city ?? cityCentre ?? `${station.district}, ${station.state}`}
+            {report.city === "Selected coordinates" ? report.resolved_place : report.city ?? report.resolved_place}
           </h2>
           <p className="mt-1 break-words text-sm text-text-secondary">
             Nearest CGWB borewell · {station.station_name} · {distance.format(station.distance_km)} km away
           </p>
-          {cityCentre && report.city == null && (
-            <p className="mt-1 text-xs text-text-secondary">City-centre query · Station in {station.district}, {station.state}</p>
-          )}
         </div>
         <span className={`rounded-full border px-3 py-1 text-xs font-medium ${confidenceStyles[report.spatial_confidence]}`}>
           <span className="capitalize">{report.spatial_confidence}</span> spatial confidence

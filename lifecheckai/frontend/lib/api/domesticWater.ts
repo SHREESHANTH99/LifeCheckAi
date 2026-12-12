@@ -35,7 +35,11 @@ const assessments = z.strictObject({
 export const domesticWaterSchema = z.strictObject({
   ...point,
   city: textOrNull,
+  resolved_place: textOrNull,
+  resolution_source: z.enum(["google", "open_meteo", "cgwb_gazetteer", "offline_capital", "coordinate_input", "india_post"]),
   nearest_station_km: z.number(),
+  coverage_mode: z.enum(["local_station", "nearby_station", "nearest_regional_fallback"]),
+  coverage_advisory: textOrNull,
   spatial_confidence: z.enum(["low", "medium", "high"]),
   station: z.strictObject({
     ...point,
@@ -60,6 +64,8 @@ export const domesticWaterSchema = z.strictObject({
     unit,
     basis: z.enum(["local_idw", "nearest_station", "unavailable"]),
     stations_used: z.int().min(0).max(5),
+    source_station_count: z.int().min(0).max(5),
+    source_station_distances_km: z.array(z.number()),
     unit_note: textOrNull,
   })),
   forecasts: z.partialRecord(parameter, z.strictObject({

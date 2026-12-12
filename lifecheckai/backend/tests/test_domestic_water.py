@@ -1,5 +1,8 @@
 ﻿from pathlib import Path
+import os
+import subprocess
 import sys
+from time import perf_counter
 
 import pytest
 from fastapi.testclient import TestClient
@@ -119,14 +122,94 @@ def test_domestic_impact_rejects_invalid_location(client, params):
 
 
 def test_unknown_city_uses_geocoder_failure_without_default_place(client, monkeypatch):
-    monkeypatch.setattr(maps_service, "GOOGLE_API_KEY", "")
+    monkeypatch.setattr(maps_service, "GOOGLE_MAPS_API_KEY", "")
     response = client.get("/api/water/domestic-impact", params={"city": "XyzNotARealCity999"})
-    assert response.status_code in (404, 503)
+    assert response.status_code == 404
     assert "station" not in response.json()
 
 
-def test_keyless_city_lookup_preserves_requested_location(client, monkeypatch):
-    monkeypatch.setattr(maps_service, "GOOGLE_API_KEY", "")
-    response = client.get("/api/water/domestic-impact", params={"city": "Delhi"})
-    assert response.status_code == 200
-    assert response.json()["city"] == "Delhi"
+@pytest.mark.parametrize(("city", "state", "lat", "lon"), [
+    ("Gwalior", "Madhya Pradesh", 26.2183, 78.1828),
+    ("Ujjain", "Madhya Pradesh", 23.1765, 75.7885),
+    ("Gorakhpur", "Uttar Pradesh", 26.7606, 83.3732),
+    ("Varanasi", "Uttar Pradesh", 25.3176, 82.9739),
+    ("Kochi", "Kerala", 9.93988, 76.26022),
+    ("Guwahati", "Assam", 26.1445, 91.7362),
+    ("Leh", "Ladakh", 34.1667, 77.5833),
+])
+def test_keyless_pan_india_water_coverage(client, monkeypatch, city, state, lat, lon):
+    monkeypatch.setattr(maps_service, "GOOGLE_MAPS_API_KEY", "")
+    maps_service._resolved.clear()
+    maps_service._provider_cache.clear()
+
+    async def request(*_):
+        if city == "Leh":
+            return None
+        return {"results": [{
+            "name": city, "latitude": lat, "longitude": lon, "admin1": state, "country_code": "IN",
+        }]}
+
+    monkeypatch.setattr(maps_service, "_request", request)
+    response = client.get("/api/water/domestic-impact", params={"city": city})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["city"] == city and state in result["resolved_place"]
+    assert (result["latitude"], result["longitude"]) == (lat, lon)
+    assert result["resolution_source"] == ("offline_capital" if city == "Leh" else "open_meteo")
+    if city == "Leh":
+        assert result["coverage_mode"] == "nearest_regional_fallback"
+        assert result["station"]["station_name"] in result["coverage_advisory"]
+        assert result["nearest_station_km"] > 25
+    for name, reading in result["readings"].items():
+        assert reading["source_station_count"] == len(reading["source_station_distances_km"])
+        if name == "iron":
+            assert all(km <= 15 for km in reading["source_station_distances_km"])
+
+
+def test_cached_water_request_finishes_under_ten_ms(client, monkeypatch):
+    from lifecheckai.backend.app import main
+
+    monkeypatch.setattr(main, "ENABLE_SCHEDULER", False)
+    params = {"lat": 26.2183, "lon": 78.1828}
+    with client as connected:
+        first = connected.get("/api/water/domestic-impact", params=params)
+        elapsed = []
+        for _ in range(5):
+            start = perf_counter()
+            repeat = connected.get("/api/water/domestic-impact", params=params)
+            elapsed.append(perf_counter() - start)
+            assert repeat.json() == first.json()
+        assert sorted(elapsed)[2] < 0.01
+
+
+def test_prewarmed_assets_fit_worker_memory_budget():
+    code = """
+import sys
+from lifecheckai.backend.app.main import _warm_assets
+from lifecheckai.backend.app.services.domestic_water_service import load_store
+from lifecheckai.backend.app.services.maps_service import warm_gazetteer, warm_postcodes
+
+_warm_assets()
+assert load_store.cache_info().currsize == 1
+assert warm_gazetteer.cache_info().currsize == 1
+assert warm_postcodes.cache_info().currsize == 1
+if sys.platform == 'win32':
+    import ctypes as ct
+    from ctypes.wintypes import HANDLE
+    class Counters(ct.Structure):
+        _fields_ = [('size', ct.c_ulong), ('faults', ct.c_ulong), ('memory', ct.c_size_t * 8)]
+    kernel = ct.WinDLL('kernel32', use_last_error=True)
+    kernel.GetCurrentProcess.restype = HANDLE
+    counters = Counters()
+    counters.size = ct.sizeof(counters)
+    assert kernel.K32GetProcessMemoryInfo(HANDLE(kernel.GetCurrentProcess()), ct.byref(counters), counters.size)
+    peak_bytes = counters.memory[0]
+else:
+    import resource
+    peak_bytes = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == 'darwin' else 1024)
+print(peak_bytes / 1024 ** 2)
+"""
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=45,
+                            env={**os.environ, "AUTO_TRAIN_ON_STARTUP": "false"})
+    assert result.returncode == 0, result.stderr
+    assert float(result.stdout.splitlines()[-1]) < 420

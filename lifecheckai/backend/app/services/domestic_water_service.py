@@ -15,6 +15,7 @@ from ..models.domestic_water import (
     ParameterForecast, ParameterReading, ShapDriver, StationProvenance, SurfaceRiverContext,
 )
 from ..utils.domestic_water_rules import UNIT, URANIUM_NOTE, assess_use_cases, recommended_treatment
+from ..utils.ttl_cache import TTLCache
 
 BACKEND = Path(__file__).resolve().parents[2]
 DATA = BACKEND / "data"
@@ -22,6 +23,7 @@ MODELS = BACKEND / "models"
 RADIUS_KM = 6371.0088
 INDIA_TIME = timezone(timedelta(hours=5, minutes=30))
 TARGETS: tuple[Parameter, ...] = ("hardness", "tds", "chloride", "ph", "iron", "sulphate", "alkalinity")
+SPARSE_TARGETS: tuple[Parameter, ...] = ("hardness", "tds", "iron")
 COORDINATES = ["lat", "lon"]
 STATION_FIELDS = [
     "station_key", "station", "district", "state", *COORDINATES, "latest_sample_date",
@@ -33,6 +35,7 @@ RIVER_FIELDS = [
     "faecal_coliform_min", "faecal_coliform_max", "water_source", "year",
 ]
 _LOAD_LOCK = Lock()
+_impact_cache = TTLCache(512, 86400)
 
 
 class DomesticWaterUnavailable(Exception):
@@ -134,16 +137,26 @@ class ForecastHistory:
 
 def observed_readings(
     neighbors: pd.DataFrame, km: np.ndarray, confidence: str,
+    measured_neighbors: dict[Parameter, tuple[np.ndarray, np.ndarray]],
 ) -> dict[Parameter, ParameterReading]:
-    eligible = np.arange(len(km)) == 0 if confidence == "low" else km <= 30
     result = {}
     for parameter, unit in UNIT.items():
         values = neighbors[parameter].to_numpy(dtype=float, na_value=np.nan)
-        valid = np.isfinite(values) & eligible
-        value = weighted(values[valid], km[valid]) if valid.any() else None
-        basis = "unavailable" if value is None else "nearest_station" if confidence == "low" else "local_idw"
+        measured = np.isfinite(values)
+        distances = km
+        if parameter in measured_neighbors:
+            values, distances = measured_neighbors[parameter]
+            measured = np.isfinite(values)
+        valid = measured & (distances <= (15 if parameter == "iron" else 30))
+        basis = "local_idw"
+        if not valid.any() and confidence == "low" and parameter != "iron" and distances is km and measured[0]:
+            valid[0] = True
+            basis = "nearest_station"
+        value = weighted(values[valid], distances[valid]) if valid.any() else None
         result[parameter] = ParameterReading(
-            unit=unit, value=value, basis=basis, stations_used=int(valid.sum()),
+            unit=unit, value=value, basis=basis if value is not None else "unavailable",
+            stations_used=int(valid.sum()), source_station_count=int(valid.sum()),
+            source_station_distances_km=distances[valid].tolist(),
             unit_note=URANIUM_NOTE if parameter == "uranium_raw_ug_l" else None,
         )
     return result
@@ -157,6 +170,11 @@ class DomesticWaterStore:
         if self.borewells.empty:
             raise ValueError("No usable CGWB borewells")
         self.borewell_tree = spatial_tree(self.borewells)
+        self.measured_trees = {}
+        for target in SPARSE_TARGETS:
+            measured = self.borewells.loc[np.isfinite(self.borewells[target]), [*COORDINATES, target]]
+            if not measured.empty:
+                self.measured_trees[target] = (spatial_tree(measured), measured[target].to_numpy(dtype=float))
 
         river = read_index(DATA / "cpcb_river_latest.parquet", RIVER_FIELDS, set(RIVER_FIELDS))
         self.river = river.loc[river["water_source"].eq("cpcb_river") & river["year"].eq(2024)].reset_index(drop=True)
@@ -216,6 +234,8 @@ class DomesticWaterStore:
             if target == "iron" and history is not None:
                 station_id, history_distance = history.local_history(point)
             method, note = forecast_gate(target, self.benchmarks.get(target, {}), history_distance)
+            if station.distance_km > 25 and target != "iron":
+                method, note = "persistence_fallback", "Regional reference only. Local trends cannot be estimated."
             if method == "lightgbm_1yr" and history is not None:
                 features = common | history.lags(station_id, target, year)
                 features["idw5_other_stations"] = history.idw(point, station_id)
@@ -292,13 +312,20 @@ class DomesticWaterStore:
             rainfall_departure_pct=station.rainfall_departure_pct,
             rainfall_as_of=row["imd_date"].date() if pd.notna(row["imd_date"]) else None,
         )
-        readings = observed_readings(neighbors, km, confidence)
+        measured_neighbors = {}
+        for target, (tree, values) in self.measured_trees.items():
+            if number(row[target]) is None:
+                distances, measured_indices = nearest(tree, point, min(len(values), 5))
+                measured_neighbors[target] = (values[measured_indices], distances)
+        readings = observed_readings(neighbors, km, confidence, measured_neighbors)
         current = {name: item.value for name, item in readings.items()}
         forecasts = self.forecasts(point, station, aquifer_code, current, lat, lon)
         future = current | {name: forecast.value for name, forecast in forecasts.items() if forecast.value is not None}
         return DomesticWaterImpactResponse(
-            latitude=lat, longitude=lon, city=city,
+            latitude=lat, longitude=lon, city=city, resolved_place=city, resolution_source="coordinate_input",
             nearest_station_km=distance, spatial_confidence=confidence, station=station, hydrogeology=hydro,
+            coverage_mode={"low": "nearest_regional_fallback", "medium": "nearby_station", "high": "local_station"}[confidence],
+            coverage_advisory=None,
             readings=readings, forecasts=forecasts, current_conditions=assess_use_cases(current),
             future_outlook=assess_use_cases(future), recommended_treatment=recommended_treatment(current),
             nearby_surface_river=self.river_context(point),
@@ -315,10 +342,36 @@ def load_store() -> DomesticWaterStore:
     return DomesticWaterStore()
 
 
-def get_domestic_impact(lat: float, lon: float, city: str | None = None) -> DomesticWaterImpactResponse:
+def prewarm_domestic_water() -> None:
+    store = load_store()
+    reference = store.borewells.iloc[0]
+    store.impact(float(reference["lat"]), float(reference["lon"]), None)
+
+
+def get_domestic_impact(
+    lat: float, lon: float, city: str | None = None, place: dict | None = None,
+) -> DomesticWaterImpactResponse:
+    now = datetime.now(INDIA_TIME)
+    key = (round(lat, 3), round(lon, 3), now.year, now.month)
     try:
-        with _LOAD_LOCK:
-            store = load_store()
+        report = _impact_cache.get(key)
+        if report is None or (report.latitude, report.longitude) != (lat, lon):
+            with _LOAD_LOCK:
+                store = load_store()
+            report = store.impact(lat, lon, None)
+            _impact_cache.put(key, report)
     except (OSError, ValueError, KeyError) as error:
         raise DomesticWaterUnavailable("Groundwater monitoring data or forecasts are unavailable.") from error
-    return store.impact(lat, lon, city)
+    label = (place or {}).get("display_name") or city or f"{lat:.3f}, {lon:.3f}"
+    advisory = None
+    if report.coverage_mode == "nearest_regional_fallback":
+        station = report.station
+        advisory = (
+            f"No CGWB borewell station within 25 km of {label}. Showing the nearest verified monitoring well "
+            f"{station.distance_km:.1f} km away ({station.station_name}, {station.district}, {station.state}) "
+            "as a regional reference. Confirm with a local TDS and hardness test."
+        )
+    return report.model_copy(update={
+        "city": city, "resolved_place": label, "coverage_advisory": advisory,
+        "resolution_source": (place or {}).get("resolution_source", "coordinate_input"),
+    })

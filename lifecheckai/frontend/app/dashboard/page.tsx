@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, Suspen
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useQueries } from "@tanstack/react-query";
-import { getSafetyByCity } from "@/lib/api/safety";
+import { getSafetyByCity, searchIndianLocations } from "@/lib/api/safety";
 import { safetyKeys } from "@/hooks/queries/queryKeys";
 import { useSafetyData } from "@/app/hooks/useSafetyData";
 import { SearchBar } from "@/components/ui/SearchBar";
@@ -33,16 +33,8 @@ import { Wind, AlertTriangle } from "lucide-react";
 import { Dialog, DialogFooter, DialogClose } from "@/components/ui/Dialog";
 import { INDIAN_STATE_NAMES } from "@/lib/indiaLocations";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000";
 const MONITORED_CITIES_KEY = "lifecheck_monitored_cities";
 const QUICK_CITY_OPTIONS = INDIAN_STATE_NAMES;
-
-interface LocationSuggestionResponse {
-  suggestions?: Array<{
-    city?: string;
-    formatted_address?: string;
-  }>;
-}
 
 function normalizeCityName(value: string): string {
   return value.trim().replace(/\s+/g, " ");
@@ -160,19 +152,7 @@ function DashboardPageContent() {
     return riskRank[a.verdict] - riskRank[b.verdict];
   });
 
-  const fetchLocationSuggestions = useCallback(async (query: string) => {
-    if (query.trim().length < 2) return [];
-    const response = await fetch(`${API_BASE}/api/location-suggestions?q=${encodeURIComponent(query)}&limit=8`);
-    if (!response.ok) return [];
-    const payload = (await response.json()) as LocationSuggestionResponse;
-    return (payload.suggestions || [])
-      .map((entry) => {
-        const value = entry.city || entry.formatted_address || "";
-        if (!value) return null;
-        return { value, subtitle: entry.formatted_address && entry.formatted_address !== value ? entry.formatted_address : undefined };
-      })
-      .filter(Boolean) as Array<{ value: string; subtitle?: string }>;
-  }, []);
+  const fetchLocationSuggestions = searchIndianLocations;
 
   const smartQuickCities = useMemo(() => {
     const merged = [...monitoredCities, ...QUICK_CITY_OPTIONS];

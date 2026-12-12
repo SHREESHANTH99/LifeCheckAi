@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from math import isfinite
+from time import monotonic
 
 import httpx
 
@@ -43,6 +44,7 @@ def get_openaq_air(lat: float, lon: float) -> dict | None:
         return None
 
     now = datetime.now(timezone.utc)
+    deadline = monotonic() + 3
     try:
         with httpx.Client(headers={"X-API-Key": OPENAQ_API_KEY}, timeout=3.0) as client:
             stations = _results(
@@ -58,7 +60,10 @@ def get_openaq_air(lat: float, lon: float) -> dict | None:
                     continue
 
                 try:
-                    latest = _results(client, f"{LOCATIONS_URL}/{station['id']}/latest")
+                    remaining = deadline - monotonic()
+                    if remaining <= 0:
+                        return None
+                    latest = _results(client, f"{LOCATIONS_URL}/{station['id']}/latest", timeout=remaining)
                 except (httpx.HTTPStatusError, ValueError, AttributeError):
                     continue
 

@@ -96,8 +96,7 @@ def test_open_meteo_reuses_current_and_hourly_response(monkeypatch):
     assert calls == [open_meteo_service.WEATHER_URL]
 
 
-def test_google_403_uses_air_and_weather_fallbacks(monkeypatch):
-    monkeypatch.setattr(air_service, "GOOGLE_API_KEY", "mock")
+def test_air_prefers_ground_station_and_weather_403_falls_back(monkeypatch):
     monkeypatch.setattr(weather_service, "GOOGLE_API_KEY", "mock")
 
     def forbidden(*args, **kwargs):
@@ -113,8 +112,35 @@ def test_google_403_uses_air_and_weather_fallbacks(monkeypatch):
 
     assert air_service.get_air_quality(28.6, 77.2)["source"] == "openaq_v3"
     monkeypatch.setattr(air_service, "get_openaq_air", lambda *_: None)
-    assert air_service.get_air_quality(28.6, 77.2)["source"] == "open_meteo"
+    modeled = air_service.get_air_quality(28.6, 77.2)
+    assert modeled["source"] == "open_meteo"
+    assert modeled["provenance"] == air_service.CAMS_PROVENANCE
     assert weather_service.get_weather(28.6, 77.2)["source"] == "open_meteo"
+
+
+def test_map_aqi_keeps_other_cities_when_one_provider_call_fails(monkeypatch):
+    import asyncio
+
+    from lifecheckai.backend.app.routes import safety
+
+    def current_batch(points):
+        return {point: {"aqi": 60, "source": "open_meteo"} for point in points if point != safety.MAP_CITIES["Delhi"]}
+
+    def failed_model(*_):
+        raise TimeoutError
+
+    monkeypatch.setattr(air_service, "_air_cache", air_service.TTLCache(256, 300))
+    monkeypatch.setattr(air_service, "OPENAQ_API_KEY", "")
+    monkeypatch.setattr(air_service, "get_open_meteo_air_batch", current_batch)
+    monkeypatch.setattr(air_service, "get_open_meteo_air", failed_model)
+    rows = asyncio.run(safety.map_city_aqi())["cities"]
+    assert {row["city"] for row in rows} == set(safety.MAP_CITIES)
+    for row in rows:
+        if row["city"] == "Delhi":
+            assert row["air"].aqi is None
+        else:
+            assert row["air"].aqi == 60
+            assert row["air"].provenance == air_service.CAMS_PROVENANCE
 
 
 def test_openaq_joins_latest_to_sensors_and_selects_nearest_fresh_station(monkeypatch):

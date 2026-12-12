@@ -21,6 +21,7 @@ function report(city = "Delhi"): DomesticWater {
   const drinking = { ...assessment("exceeds_limits", "TDS exceeds the permissible limit."), untested_critical_params: untested };
   return {
     city, latitude: 28.6139, longitude: 77.209, nearest_station_km: 0.302, spatial_confidence: "high",
+    resolved_place: city, resolution_source: "open_meteo", coverage_mode: "local_station", coverage_advisory: null,
     station: {
       ...observed, station_key: "delhi|central|well1", station_name: "Central Delhi Well",
       district: "Central Delhi", state: "Delhi", latitude: 28.614, longitude: 77.21, distance_km: 0.302,
@@ -28,10 +29,14 @@ function report(city = "Delhi"): DomesticWater {
     },
     hydrogeology: { ...observed, aquifer_pas_code: "AL", rainfall_as_of: "2026-12-11", rainfall_use: "seasonal_context_only" },
     readings: {
-      hardness: { value: 420, unit: "mg/L as CaCO3", basis: "local_idw", stations_used: 3, unit_note: null },
-      tds: { value: 2350, unit: "mg/L", basis: "local_idw", stations_used: 3, unit_note: null },
-      iron: { value: 1.2, unit: "mg/L", basis: "local_idw", stations_used: 2, unit_note: null },
-      alkalinity: { value: 180, unit: "mg/L as CaCO3", basis: "local_idw", stations_used: 2, unit_note: null },
+      hardness: { value: 420, unit: "mg/L as CaCO3", basis: "local_idw", stations_used: 3, unit_note: null,
+        source_station_count: 3, source_station_distances_km: [0.302, 2, 3] },
+      tds: { value: 2350, unit: "mg/L", basis: "local_idw", stations_used: 3, unit_note: null,
+        source_station_count: 3, source_station_distances_km: [0.302, 2, 3] },
+      iron: { value: 1.2, unit: "mg/L", basis: "local_idw", stations_used: 2, unit_note: null,
+        source_station_count: 2, source_station_distances_km: [0.302, 2] },
+      alkalinity: { value: 180, unit: "mg/L as CaCO3", basis: "local_idw", stations_used: 2, unit_note: null,
+        source_station_count: 2, source_station_distances_km: [0.302, 2] },
     },
     forecasts: {
       hardness: { forecast_method: "lightgbm_1yr", forecast_year: 2027, value: 450, unit: "mg/L as CaCO3", p10: 300, p90: 620,
@@ -118,7 +123,7 @@ describe("domestic borewell conditions", () => {
       expect(await screen.findByRole("heading", { name: "Delhi" })).toBeVisible();
       expect(fetchMock).toHaveBeenCalledTimes(2);
     } else {
-      expect(await screen.findByRole("alert")).toHaveTextContent("No CGWB borewell coverage for this location.");
+      expect(await screen.findByRole("alert")).toHaveTextContent("No matching location in India.");
       expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
       expect(screen.queryByRole("table")).toBeNull();
     }
@@ -129,7 +134,7 @@ describe("domestic borewell conditions", () => {
     const signals = new Map<string, AbortSignal | null | undefined>();
     vi.stubGlobal("fetch", vi.fn((url: string, options: RequestInit) => new Promise<Response>(resolve => {
       const params = new URL(url).searchParams;
-      const city = params.get("city") ?? (params.get("lat") === "26.9124" && params.get("lon") === "75.7873" ? "Jaipur" : "");
+      const city = params.get("city") ?? "";
       complete.set(city, resolve);
       signals.set(city, options.signal);
     })));
@@ -145,7 +150,7 @@ describe("domestic borewell conditions", () => {
 
     await act(async () => complete.get("Bengaluru")?.(Response.json(report("Bengaluru"))));
     expect(screen.queryByRole("heading", { name: "Bengaluru" })).toBeNull();
-    await act(async () => complete.get("Jaipur")?.(Response.json({ ...report("Jaipur"), city: null })));
+    await act(async () => complete.get("Jaipur")?.(Response.json(report("Jaipur"))));
     expect(await screen.findByRole("heading", { name: "Jaipur" })).toBeVisible();
     await act(async () => complete.get("Delhi")?.(Response.json(report("Delhi"))));
     expect(screen.queryByRole("heading", { name: "Delhi" })).toBeNull();
@@ -160,5 +165,50 @@ describe("domestic borewell conditions", () => {
     const url = new URL(fetchMock.mock.calls[0][0]);
     expect(Object.fromEntries(url.searchParams)).toEqual({ lat: "28.6", lon: "77.2" });
     expect(domesticWaterSchema.safeParse({ ...report(), fabricated_confidence: 99 }).success).toBe(false);
+  });
+
+  it("selects a PIN suggestion with the keyboard and shows the regional advisory", async () => {
+    const advice = "Nearest verified monitoring well 223.4 km away. Confirm with a local TDS and hardness test.";
+    const fetchMock = vi.fn(async (url: string) => {
+      const request = new URL(url);
+      if (request.pathname.endsWith("location-suggestions")) {
+        expect(request.searchParams.get("q")).toBe("19400");
+        return Response.json({ suggestions: [{
+          city: "Leh", formatted_address: "194101 · Leh", postal_code: "194101", resolution_source: "india_post",
+        }] });
+      }
+      if (request.searchParams.get("city") === "194101") {
+        return Response.json({ ...report("Leh"), coverage_mode: "nearest_regional_fallback", coverage_advisory: advice });
+      }
+      return Response.json(report());
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<DomesticWaterExperience initialCity="Delhi" />);
+    const input = screen.getByRole("combobox");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "19400" } });
+    await screen.findByRole("option", { name: /Leh/ });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await screen.findByRole("complementary", { name: "Regional groundwater coverage" })).toHaveTextContent(advice);
+  });
+
+  it("requests groundwater using browser coordinates", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(report()));
+    vi.stubGlobal("fetch", fetchMock);
+    const oldPosition = Object.getOwnPropertyDescriptor(navigator, "geolocation");
+    Object.defineProperty(navigator, "geolocation", { configurable: true, value: {
+      getCurrentPosition: (success: PositionCallback) => success({ coords: { latitude: 34.16, longitude: 77.58 } } as GeolocationPosition),
+    } });
+    try {
+      render(<DomesticWaterExperience initialCity="Delhi" />);
+      fireEvent.click(screen.getByRole("button", { name: "Use my location" }));
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+        new URL(url).searchParams.get("lat") === "34.16" && new URL(url).searchParams.get("lon") === "77.58",
+      )).toBe(true));
+    } finally {
+      if (oldPosition) Object.defineProperty(navigator, "geolocation", oldPosition);
+      else Reflect.deleteProperty(navigator, "geolocation");
+    }
   });
 });

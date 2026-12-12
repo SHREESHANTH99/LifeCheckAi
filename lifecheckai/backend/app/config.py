@@ -6,6 +6,8 @@ ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
+GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", GOOGLE_API_KEY)
+ENVIRONMENT = os.getenv("ENVIRONMENT", "development").strip().lower()
 OPENAQ_API_KEY = os.getenv("OPENAQ_API_KEY")
 NASA_FIRMS_MAP_KEY = os.getenv("NASA_FIRMS_MAP_KEY")
 SACHET_RSS_URL = os.getenv(
