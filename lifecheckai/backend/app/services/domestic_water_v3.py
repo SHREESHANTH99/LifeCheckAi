@@ -1,5 +1,4 @@
 import numpy as np
-import pandas as pd
 
 from ..models.domestic_water import ExceedanceProbability, ShapDriver
 from .domestic_water_features import EXCEEDANCE, ION_FEATURES, SPATIAL_FIELDS, Neighbors, SpatialHistory, ion_features
@@ -36,16 +35,16 @@ class DomesticWaterV3:
         ))
         covariates = {field: Neighbors(reference, field) for field in SPATIAL_FIELDS}
         self.spatial = {target: SpatialHistory(reference, target, covariates) for target in targets}
-        self.ions = reference.drop_duplicates("station_id", keep="last").set_index("station_id")[list(ION_FEATURES)]
+        self.ions = reference.drop_duplicates("station_id", keep="last").set_index("station_id")[
+            list(ION_FEATURES)
+        ].add_prefix("lag1_").to_dict(orient="index")
 
     def input(self, target, common, lags, station_id):
-        point = pd.DataFrame([{
-            "lat": common["lat"], "lon": common["lon"], "aquifer_pas_code": common["aquifer_pas_code"],
-            "station_id": -1 if station_id is None else station_id,
-        }])
-        features = common | self.spatial[target].features(point).iloc[0].to_dict() | lags
-        if station_id in self.ions.index:
-            features.update({f"lag1_{key}": value for key, value in self.ions.loc[station_id].items()})
+        spatial = self.spatial[target].feature_values(
+            np.array([[common["lat"], common["lon"]]]), np.array([-1 if station_id is None else station_id]),
+            {common["aquifer_pas_code"]: np.array([0])},
+        )
+        features = common | {key: value[0] for key, value in spatial.items()} | lags | self.ions.get(station_id, {})
         if features.get("lag1_ec") is not None:
             features["lag1_implied_tds"] = 0.64 * features["lag1_ec"]
         if features.get("lag1_val") is not None:

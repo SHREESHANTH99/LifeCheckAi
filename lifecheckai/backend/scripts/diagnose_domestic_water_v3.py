@@ -30,6 +30,8 @@ def residual_reference(training, reference, target, objective):
         fitted, held = training.iloc[fit_indices], training.iloc[held_indices]
         fitted = fitted.loc[fitted["year"].lt(v2.CUTOFF)]
         cal = held.loc[held["year"].eq(v2.CUTOFF)]
+        if fitted.empty or cal.empty:
+            continue
         source = reference.loc[reference["year"].lt(v2.CUTOFF) & ~reference["district_group"].isin(held["district_group"])]
         annual = experiment.history(source)
         x = experiment.features(fitted, annual, target, False)
@@ -37,7 +39,8 @@ def residual_reference(training, reference, target, objective):
         model = experiment.fit(x, v2.transform(fitted[target], target), objective=objective)
         residuals = v2.transform(cal[target], target) - experiment.predict(model, test)
         parts.append(cal.assign(residual=residuals))
-    return pd.concat(parts).groupby("station_id", as_index=False).agg(
+    records = pd.concat(parts) if parts else training.iloc[:0].assign(residual=np.nan)
+    return records.groupby("station_id", as_index=False).agg(
         lat=("lat", "last"), lon=("lon", "last"), aquifer_pas_code=("aquifer_pas_code", "last"),
         residual=("residual", "median"),
     )
@@ -60,6 +63,7 @@ def residual_correction(reference, rows):
 def run(panel, target, objective):
     rows = panel.loc[panel[target].notna()]
     y, pred, corrected, anchored, baseline = [], [], [], [], []
+    residual_station_counts = []
     for number, (training, holdout, reference) in enumerate(experiment.district_folds(rows, panel), 1):
         print(f"{target}: residual diagnostic fold {number}/5", flush=True)
         annual = experiment.history(reference)
@@ -68,6 +72,7 @@ def run(panel, target, objective):
         model = experiment.fit(x, v2.transform(training[target], target), objective=objective)
         transformed = experiment.predict(model, test)
         points = residual_reference(training, reference, target, objective)
+        residual_station_counts.append(len(points))
         y.append(holdout[target].to_numpy())
         pred.append(experiment.raw(transformed, target))
         corrected.append(experiment.raw(transformed + residual_correction(points, holdout), target))
@@ -80,6 +85,7 @@ def run(panel, target, objective):
     result = {
         "direct_spatial": direct, "same_aquifer_prioritized_residual_idw": smoothed,
         "residual_beats_direct": smoothed["mae"] < direct["mae"] and smoothed["log_r2"] > direct["log_r2"],
+        "residual_station_counts": residual_station_counts,
     }
     if anchored:
         result["ec_anchored_spatial"] = experiment.scores(observed, np.concatenate(anchored), pers)

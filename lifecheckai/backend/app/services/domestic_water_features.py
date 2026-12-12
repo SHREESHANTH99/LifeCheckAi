@@ -76,8 +76,14 @@ class SpatialHistory:
         )
 
     def features(self, rows):
-        points = np.radians(rows[COORDINATES].to_numpy(dtype=float))
-        exclude = rows["station_id"].to_numpy()
+        values = self.feature_values(
+            rows[COORDINATES].to_numpy(dtype=float), rows["station_id"].to_numpy(),
+            rows.groupby(AQUIFER, sort=False).indices,
+        )
+        return pd.DataFrame(values, index=rows.index, dtype="float32")
+
+    def feature_values(self, coordinates, exclude, aquifer_indices):
+        points = np.radians(coordinates)
         values, km = self.target.query(points, exclude)
         data = {
             **{f"nn{i + 1}_val": values[:, i] for i in range(NEIGHBORS)},
@@ -85,7 +91,7 @@ class SpatialHistory:
             **{f"idw_{radius}km": idw(values, km, radius) for radius in RADII_KM},
         }
         present = np.isfinite(values).any(axis=1)
-        iqr = np.full(len(rows), np.nan)
+        iqr = np.full(len(points), np.nan)
         std = iqr.copy()
         if present.any():
             samples = values[present]
@@ -98,9 +104,9 @@ class SpatialHistory:
             iqr[present] = q75 - q25
             std[present] = np.nanstd(samples, axis=1)
         data["neighbor_iqr"], data["neighbor_std"] = iqr, std
-        same_idw = np.full(len(rows), np.nan)
+        same_idw = np.full(len(points), np.nan)
         same_distance = same_idw.copy()
-        for code, indices in rows.groupby(AQUIFER, sort=False).indices.items():
+        for code, indices in aquifer_indices.items():
             if group := self.aquifers.get(code):
                 same, distances = group.query(points[indices], exclude[indices], count=5)
                 same_idw[indices] = idw(same, distances)
@@ -110,8 +116,8 @@ class SpatialHistory:
             data[f"idw_{field}"] = idw(*store.query(points, exclude))
         for degrees in ROTATIONS:
             angle = np.radians(degrees)
-            data[f"rotation_{degrees}"] = rows["lat"] * np.cos(angle) + rows["lon"] * np.sin(angle)
-        return pd.DataFrame(data, index=rows.index, dtype="float32")
+            data[f"rotation_{degrees}"] = coordinates[:, 0] * np.cos(angle) + coordinates[:, 1] * np.sin(angle)
+        return data
 
 
 def spatial_features(rows, annual, target):

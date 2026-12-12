@@ -98,7 +98,7 @@ def scores(y, prediction, persistence):
         "mdape_pct": float(np.median(errors[positive] / y[positive]) * 100) if positive.any() else None,
         "spearman_rho": float(spearmanr(y, prediction).statistic),
         "persistence_mae": pmae,
-        "skill_vs_persistence_pct": 100 * (1 - mae / pmae) if pmae else None,
+        "mae_skill_vs_persistence_pct": 100 * (1 - mae / pmae) if pmae else None,
     }
 
 

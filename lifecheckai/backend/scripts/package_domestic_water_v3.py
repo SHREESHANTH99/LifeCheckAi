@@ -34,6 +34,37 @@ def refit_point(rows, annual, target, selected):
     }
 
 
+def climatology_error(training, holdout, target):
+    threshold = experiment.THRESHOLDS[target]
+    rate = (training.loc[training["year"].lt(v2.CUTOFF), target] > threshold).mean()
+    outcomes = holdout[target].to_numpy() > threshold
+    return float(((outcomes - rate) ** 2).sum())
+
+
+def verify_probability_baselines(targets, panel, candidates):
+    for target in experiment.THRESHOLDS:
+        classifier = targets[target]["classifier"]
+        if classifier is None:
+            continue
+        rows = panel.loc[panel[target].notna()]
+        training, holdout = rows.loc[rows.year.le(v2.CUTOFF)], rows.loc[rows.year.gt(v2.CUTOFF)]
+        temporal = classifier["temporal"]
+        temporal["climatology_brier_score"] = climatology_error(training, holdout, target) / len(holdout)
+        spatial = classifier["spatial"]
+        if spatial is not None:
+            errors = sum(
+                climatology_error(fit, test, target)
+                for fit, test, _ in experiment.district_folds(rows, panel)
+            )
+            spatial["climatology_brier_score"] = errors / len(holdout)
+        if target in candidates["classifier"] and (
+            spatial is None
+            or any(score["brier_score"] > score["climatology_brier_score"] for score in (temporal, spatial))
+        ):
+            classifier["passes"] = False
+            candidates["classifier"].pop(target)
+
+
 def package(baseline, baseline_model, run, output, diagnostics):
     frozen = baseline.read_bytes()
     metrics = json.loads(frozen)
@@ -42,6 +73,16 @@ def package(baseline, baseline_model, run, output, diagnostics):
     targets = result["targets"]
     if set(targets) != set(v2.TARGETS) or result["baseline_sha256"] != hashlib.sha256(frozen).hexdigest():
         raise ValueError("Expected all seven results against the frozen v2 baseline")
+    for target, detail in targets.items():
+        original = metrics["parameters"][target]
+        folds = detail["spatial"]["folds"]
+        if detail["temporal"]["holdout_rows"] != original["temporal"]["holdout_rows"] or [
+            (fold["training_rows"], fold["test_rows"]) for fold in folds
+        ] != [(fold["train_rows"], fold["validation_rows"]) for fold in original["spatial"]["folds"]]:
+            raise ValueError(f"{target} was evaluated on different samples from v2")
+        for score in (detail["temporal"], detail["spatial"], *folds):
+            if "skill_vs_persistence_pct" in score:
+                score["mae_skill_vs_persistence_pct"] = score.pop("skill_vs_persistence_pct")
     result["diagnostics"] = {}
     for path in diagnostics:
         result["diagnostics"].update(json.loads(path.read_text(encoding="utf-8")))
@@ -52,6 +93,7 @@ def package(baseline, baseline_model, run, output, diagnostics):
     panel, station_keys = v2.load_panel(experiment.EXTRA)
     if station_keys != bundle["station_keys"]:
         raise ValueError("Station identifiers differ from the frozen v2 bundle")
+    verify_probability_baselines(targets, panel, candidates)
     annual = experiment.history(panel)
     candidates["point"] = {
         target: refit_point(panel.loc[panel[target].notna()], annual, target, detail["temporal"]["selected"])

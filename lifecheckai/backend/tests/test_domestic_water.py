@@ -128,6 +128,21 @@ def test_unknown_city_uses_geocoder_failure_without_default_place(client, monkey
     assert "station" not in response.json()
 
 
+@pytest.mark.parametrize("city", ["Guwahati", "Gauhati, Assam"])
+def test_guwahati_resolves_when_geocoding_providers_are_unavailable(client, monkeypatch, city):
+    async def unavailable(*_):
+        return None
+
+    maps_service._resolved.clear()
+    maps_service._provider_cache.clear()
+    monkeypatch.setattr(maps_service, "_request", unavailable)
+    response = client.get("/api/water/domestic-impact", params={"city": city})
+    assert response.status_code == 200
+    report = response.json()
+    assert report["resolution_source"] == "offline_capital"
+    assert "Guwahati" in report["resolved_place"] and "Assam" in report["resolved_place"]
+
+
 @pytest.mark.parametrize(("city", "state", "lat", "lon"), [
     ("Gwalior", "Madhya Pradesh", 26.2183, 78.1828),
     ("Ujjain", "Madhya Pradesh", 23.1765, 75.7885),

@@ -16,16 +16,18 @@ vi.mock("@/app/hooks/useSafetyData", () => ({
     },
   }),
 }));
-vi.mock("@/hooks/useRealtime", () => ({
-  useRealtime: () => ({ presence: [], crowdReports: [], activeUserCount: null }),
-}));
+afterEach(() => {
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+});
 
-afterEach(() => vi.unstubAllGlobals());
-
-it("renders all seven live city badges and adds the searched city's reading and links", async () => {
+it("renders live city badges and the searched city's reading on HTTP without randomUUID", async () => {
   const defaults = ["Delhi", "Mumbai", "Bengaluru", "Chennai", "Kolkata", "Pune", "Hyderabad"];
+  vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    expect(new URL(url).pathname).toBe("/api/cities/aqi");
+    const path = new URL(url).pathname;
+    if (path === "/realtime/presence" || path === "/realtime/activity") return Response.json([]);
+    expect(path).toBe("/api/cities/aqi");
     return Response.json({ cities: defaults.map((city, index) => ({ city, air: { aqi: 60 + index, source: "open_meteo" } })) });
   }));
   render(<QueryClientProvider client={new QueryClient()}><MapPage /></QueryClientProvider>);
@@ -38,4 +40,7 @@ it("renders all seven live city badges and adds the searched city's reading and 
   expect(screen.getByText(/24 °C/)).toBeVisible();
   expect(screen.getByRole("link", { name: "Open dashboard" })).toHaveAttribute("href", "/dashboard?city=Gwalior");
   expect(screen.getByRole("link", { name: "Check groundwater" })).toHaveAttribute("href", "/water?city=Gwalior");
+  expect(sessionStorage.getItem("lifecheck_session")).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
 });

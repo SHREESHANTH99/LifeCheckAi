@@ -266,7 +266,8 @@ class DomesticWaterStore:
                 key, value = self.v3.exceedance(target, v3_input, evidence)
                 exceedance[key] = value
             if has_forecast:
-                features["idw5_other_stations"] = history.idw(point, station_id)
+                if not v3_point:
+                    features["idw5_other_stations"] = history.idw(point, station_id)
                 result[target] = self.predict(target, features, year, current[target], v3_input)
             else:
                 result[target] = ParameterForecast(
