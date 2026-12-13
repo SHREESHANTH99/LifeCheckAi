@@ -76,6 +76,8 @@ export const domesticWaterSchema = z.strictObject({
     unit,
     p10: numberOrNull,
     p90: numberOrNull,
+    forecast_regime: z.enum(["monitored_residual", "spatial_rfsi", "persistence_fallback", "legacy_v2"]).nullable().optional(),
+    uncertainty_method: z.enum(["split_cqr", "empirical_residual"]).nullable().optional(),
     shap_drivers: z.array(z.strictObject({
       feature: z.string(),
       impact: z.number(),
@@ -83,6 +85,15 @@ export const domesticWaterSchema = z.strictObject({
       scale: z.literal("log1p"),
     })),
   })),
+  exceedance_probabilities: z.partialRecord(
+    z.enum(["hardness_gt_200", "tds_gt_500", "chloride_gt_250", "iron_gt_0_3"]),
+    z.strictObject({
+      probability: z.number().min(0).max(1),
+      threshold_mg_l: z.number().positive(),
+      label: z.string(),
+      evidence_mode: z.enum(["local_station", "nearby_station"]),
+    }),
+  ).optional(),
   current_conditions: assessments,
   future_outlook: assessments,
   recommended_treatment: z.array(z.strictObject({

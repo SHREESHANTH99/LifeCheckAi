@@ -16,6 +16,7 @@ from ..models.domestic_water import (
 )
 from ..utils.domestic_water_rules import UNIT, URANIUM_NOTE, assess_use_cases, recommended_treatment
 from ..utils.ttl_cache import TTLCache
+from .domestic_water_v3 import DomesticWaterV3
 
 BACKEND = Path(__file__).resolve().parents[2]
 DATA = BACKEND / "data"
@@ -193,7 +194,12 @@ class DomesticWaterStore:
         self.station_ids = {key: index for index, key in enumerate(bundle["station_keys"])}
         annual = bundle["annual_reference"].sort_values("year", kind="stable")
         annual = annual.loc[annual["year"].lt(datetime.now(INDIA_TIME).year + 1)]
-        self.histories = {target: ForecastHistory(annual, target) for target in self.estimators}
+        promoted = bundle.get("v3")
+        if promoted and promoted["benchmark_sha256"] != metrics.get("v3", {}).get("benchmark_sha256"):
+            raise ValueError("Domestic water v3 models do not match their validation metrics")
+        self.v3 = DomesticWaterV3(promoted, annual) if promoted else None
+        history_targets = self.estimators.keys() | (self.v3.spatial.keys() if self.v3 else set())
+        self.histories = {target: ForecastHistory(annual, target) for target in history_targets}
         self.covariate_lags = {
             name: annual.dropna(subset=[name]).drop_duplicates("station_id", keep="last").set_index("station_id")[name].to_dict()
             for name in ("ec", "ph")
@@ -217,7 +223,7 @@ class DomesticWaterStore:
     def forecasts(
         self, point: np.ndarray, station: StationProvenance, aquifer_code: str | None,
         current: dict[Parameter, float | None], lat: float, lon: float,
-    ) -> dict[Parameter, ParameterForecast]:
+    ) -> tuple[dict[Parameter, ParameterForecast], dict]:
         now = datetime.now(INDIA_TIME)
         year = now.year + 1
         common = {
@@ -227,6 +233,7 @@ class DomesticWaterStore:
         }
         nearby_id = self.station_ids.get(station.station_key) if station.distance_km <= 15 else None
         result = {}
+        exceedance = {}
         for target in TARGETS:
             history = self.histories.get(target)
             station_id = nearby_id
@@ -234,31 +241,76 @@ class DomesticWaterStore:
             if target == "iron" and history is not None:
                 station_id, history_distance = history.local_history(point)
             method, note = forecast_gate(target, self.benchmarks.get(target, {}), history_distance)
+            v3_point = self.v3 is not None and target in self.v3.point
+            if v3_point and (target != "iron" or (history_distance is not None and history_distance <= 15)):
+                method = "lightgbm_1yr"
             if station.distance_km > 25 and target != "iron":
                 method, note = "persistence_fallback", "Regional reference only. Local trends cannot be estimated."
-            if method == "lightgbm_1yr" and history is not None:
+            features = common
+            has_forecast = method == "lightgbm_1yr" and history is not None
+            if history is not None and (has_forecast or (self.v3 and target in self.v3.classifiers)):
                 features = common | history.lags(station_id, target, year)
-                features["idw5_other_stations"] = history.idw(point, station_id)
                 for field, lookup in self.covariate_lags.items():
                     features[f"lag1_{field}"] = lookup.get(station_id)
-                result[target] = self.predict(target, features, year, current[target])
+            v3_input = None
+            can_show_probability = (
+                self.v3 is not None and target in self.v3.classifiers and station.distance_km <= 25
+                and (target != "iron" or (history_distance is not None and history_distance <= 15))
+            )
+            if self.v3 is not None and (
+                can_show_probability or (has_forecast and (v3_point or target in self.v3.intervals))
+            ):
+                v3_input = self.v3.input(target, common, features, station_id)
+            if can_show_probability and self.v3 is not None:
+                evidence = "local_station" if station.distance_km <= 10 else "nearby_station"
+                key, value = self.v3.exceedance(target, v3_input, evidence)
+                exceedance[key] = value
+            if has_forecast:
+                if not v3_point:
+                    features["idw5_other_stations"] = history.idw(point, station_id)
+                result[target] = self.predict(target, features, year, current[target], v3_input)
             else:
                 result[target] = ParameterForecast(
                     forecast_method=method, forecast_note=note, forecast_year=year, unit=UNIT[target],
                     value=current[target] if method == "persistence_fallback" else None,
+                    forecast_regime="persistence_fallback" if method == "persistence_fallback" else None,
                 )
-        return result
+        return result, exceedance
 
-    def predict(self, target: Parameter, features: dict, year: int, measured: float | None) -> ParameterForecast:
-        entry = self.estimators[target]
-        intervals = entry["transformed_signed_residual_quantiles"]
+    def predict(self, target: Parameter, features: dict, year: int, measured: float | None,
+                v3_input: dict | None = None) -> ParameterForecast:
+        if self.v3 is not None and target in self.v3.point and v3_input is not None:
+            estimate, regime, drivers = self.v3.estimate(target, v3_input)
+            intervals = self.v3.point[target]["empirical_intervals"]
+        else:
+            entry = self.estimators[target]
+            intervals = entry["transformed_signed_residual_quantiles"]
+            estimate, drivers = self.legacy_estimate(target, features, entry)
+            regime = "legacy_v2"
         by_history = "with_lag" if features.get("lag1_val") is not None else "without_lag"
         quantiles = intervals.get(by_history, intervals.get("overall"))
         if not quantiles:
             return ParameterForecast(
                 forecast_method="persistence_fallback", forecast_note="A validated uncertainty interval is unavailable.",
                 forecast_year=year, value=measured, unit=UNIT[target],
+                forecast_regime="persistence_fallback",
             )
+        bounds = [estimate, estimate + quantiles["p10"], estimate + quantiles["p90"]]
+        value, low, high = np.clip(bounds, 0, 14) if target == "ph" else np.maximum(np.expm1(bounds), 0)
+        low, high = min(low, value), max(high, value)
+        note = "The interval uses empirical validation residuals."
+        uncertainty_method = "empirical_residual"
+        if self.v3 is not None and target in self.v3.intervals and v3_input is not None:
+            low, high = self.v3.bounds(target, v3_input, float(value))
+            note = "The interval uses quantile models adjusted on held-out calibration data."
+            uncertainty_method = "split_cqr"
+        return ParameterForecast(
+            forecast_method="lightgbm_1yr", forecast_note=note, forecast_regime=regime,
+            uncertainty_method=uncertainty_method, forecast_year=year, value=float(value),
+            unit=UNIT[target], p10=float(low), p90=float(high), shap_drivers=drivers,
+        )
+
+    def legacy_estimate(self, target, features, entry):
         categories = entry["categories"]
         values = []
         for feature in self.features:
@@ -281,14 +333,7 @@ class DomesticWaterStore:
             ]
         else:
             estimate = float(booster.predict(row, num_threads=1)[0])
-        bounds = [estimate, estimate + quantiles["p10"], estimate + quantiles["p90"]]
-        value, low, high = (
-            np.clip(bounds, 0, 14) if entry["target_transform"] == "identity" else np.maximum(np.expm1(bounds), 0)
-        )
-        return ParameterForecast(
-            forecast_method="lightgbm_1yr", forecast_note="The interval uses empirical temporal-holdout residuals.",
-            forecast_year=year, value=float(value), unit=UNIT[target], p10=float(low), p90=float(high), shap_drivers=drivers,
-        )
+        return estimate, drivers
 
     def impact(self, lat: float, lon: float, city: str | None) -> DomesticWaterImpactResponse:
         point = np.radians([[lat, lon]])
@@ -319,7 +364,7 @@ class DomesticWaterStore:
                 measured_neighbors[target] = (values[measured_indices], distances)
         readings = observed_readings(neighbors, km, confidence, measured_neighbors)
         current = {name: item.value for name, item in readings.items()}
-        forecasts = self.forecasts(point, station, aquifer_code, current, lat, lon)
+        forecasts, exceedance = self.forecasts(point, station, aquifer_code, current, lat, lon)
         future = current | {name: forecast.value for name, forecast in forecasts.items() if forecast.value is not None}
         return DomesticWaterImpactResponse(
             latitude=lat, longitude=lon, city=city, resolved_place=city, resolution_source="coordinate_input",
@@ -327,6 +372,7 @@ class DomesticWaterStore:
             coverage_mode={"low": "nearest_regional_fallback", "medium": "nearby_station", "high": "local_station"}[confidence],
             coverage_advisory=None,
             readings=readings, forecasts=forecasts, current_conditions=assess_use_cases(current),
+            exceedance_probabilities=exceedance,
             future_outlook=assess_use_cases(future), recommended_treatment=recommended_treatment(current),
             nearby_surface_river=self.river_context(point),
             notes=[

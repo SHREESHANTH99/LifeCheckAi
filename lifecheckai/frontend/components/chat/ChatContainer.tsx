@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useSafetyCityQuery } from "@/hooks/queries/useSafetyQuery";
 import { useStreamingChat } from "@/hooks/useStreamingChat";
 import { ChatInput } from "./ChatInput";
+import { createBrowserUuid } from "@/lib/browser-uuid";
 import { speakText, stopSpeaking } from "@/lib/voice";
 
 type Reply = {
@@ -34,7 +35,7 @@ export function ChatContainer({ initialCity = "Delhi" }: { initialCity?: string 
 
   function send(question: string, retryId?: string) {
     if (!question.trim() || active.current) return;
-    const id = retryId ?? crypto.randomUUID();
+    const id = retryId ?? createBrowserUuid();
     active.current = id;
     const next: Reply = { id, question, text: "", status: "streaming", sources: [] };
     setReplies(previous => retryId ? previous.map(reply => reply.id === id ? next : reply) : [...previous, next]);

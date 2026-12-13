@@ -110,6 +110,21 @@ describe("domestic borewell conditions", () => {
     render(<DomesticWaterExperience initialCity="Delhi" />);
     await screen.findByRole("heading", { name: "Delhi" });
     expect(screen.queryByRole("complementary", { name: /Surface River/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "BIS exceedance risk probabilities" })).toBeNull();
+  });
+
+  it("shows calibrated exceedance alongside the untested drinking-water parameters", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      ...report(),
+      exceedance_probabilities: {
+        tds_gt_500: { probability: 0.73, label: "TDS > 500 mg/L", threshold_mg_l: 500, evidence_mode: "local_station" },
+      },
+    })));
+    render(<DomesticWaterExperience initialCity="Delhi" />);
+    const risks = await screen.findByRole("region", { name: "BIS exceedance risk probabilities" });
+    expect(within(risks).getByRole("meter", { name: "TDS > 500 mg/L" })).toHaveAttribute("value", "0.73");
+    expect(within(risks).getByText("73%")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Not Tested in This CGWB Sample" })).toBeVisible();
   });
 
   it.each([404, 422, 503])("shows an honest error for HTTP %s", async status => {

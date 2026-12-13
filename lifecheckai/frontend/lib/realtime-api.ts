@@ -1,3 +1,5 @@
+import { createBrowserUuid } from "@/lib/browser-uuid";
+
 let fallbackSessionId: string | undefined;
 
 export function getSessionId(): string {
@@ -5,11 +7,11 @@ export function getSessionId(): string {
   try {
     const existing = sessionStorage.getItem("lifecheck_session");
     if (existing) return existing;
-    const id = crypto.randomUUID();
+    const id = createBrowserUuid();
     sessionStorage.setItem("lifecheck_session", id);
     return id;
   } catch {
-    return fallbackSessionId ??= crypto.randomUUID();
+    return fallbackSessionId ??= createBrowserUuid();
   }
 }
 
