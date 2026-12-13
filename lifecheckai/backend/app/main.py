@@ -46,7 +46,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await asyncio.to_thread(_warm_assets)
+    if AUTO_TRAIN_ON_STARTUP:
+        await asyncio.to_thread(train_model)
     task = asyncio.create_task(scheduler()) if ENABLE_SCHEDULER else None
     try:
         yield
