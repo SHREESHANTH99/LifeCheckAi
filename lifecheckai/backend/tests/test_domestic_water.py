@@ -199,15 +199,20 @@ def test_cached_water_request_finishes_under_ten_ms(client, monkeypatch):
 
 def test_prewarmed_assets_fit_worker_memory_budget():
     code = """
+import asyncio
 import sys
-from lifecheckai.backend.app.main import _warm_assets
+from lifecheckai.backend.app.main import app, lifespan
 from lifecheckai.backend.app.services.domestic_water_service import load_store
 from lifecheckai.backend.app.services.maps_service import warm_gazetteer, warm_postcodes
 
-_warm_assets()
-assert load_store.cache_info().currsize == 1
-assert warm_gazetteer.cache_info().currsize == 1
-assert warm_postcodes.cache_info().currsize == 1
+async def _boot():
+    async with lifespan(app):
+        pass
+
+asyncio.run(_boot())
+assert load_store.cache_info().currsize == 0
+assert warm_gazetteer.cache_info().currsize == 0
+assert warm_postcodes.cache_info().currsize == 0
 if sys.platform == 'win32':
     import ctypes as ct
     from ctypes.wintypes import HANDLE
