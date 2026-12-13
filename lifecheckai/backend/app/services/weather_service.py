@@ -1,13 +1,16 @@
+from datetime import datetime, timezone
+
 import requests
+
 from lifecheckai.backend.app.config import GOOGLE_API_KEY
+from lifecheckai.backend.app.services.open_meteo_service import get_open_meteo_weather
 
 WEATHER_URL = "https://weather.googleapis.com/v1/currentConditions:lookup"
 
-def get_weather(lat: float, lon: float) -> dict | None:
-    """
-    Fetches current weather conditions using Google Weather API.
-    Returns: temp, feels_like, humidity, condition, wind_speed, uv_index
-    """
+def _google_weather(lat: float, lon: float) -> dict | None:
+    if not GOOGLE_API_KEY:
+        return None
+
     params = {
         "location.latitude": lat,
         "location.longitude": lon,
@@ -24,6 +27,8 @@ def get_weather(lat: float, lon: float) -> dict | None:
         feels_like_data = data.get("feelsLikeTemperature", {})
         wind_data = data.get("wind", {})
         condition = data.get("weatherCondition", {})
+        if temp_data.get("degrees") is None:
+            return None
 
         return {
             "temp": temp_data.get("degrees"),
@@ -32,14 +37,17 @@ def get_weather(lat: float, lon: float) -> dict | None:
             "condition": condition.get("description", {}).get("text", "Unknown"),
             "condition_type": condition.get("type", "UNKNOWN"),
             "wind_speed": wind_data.get("speed", {}).get("value"),
+            "wind_direction": wind_data.get("direction", {}).get("degrees"),
             "uv_index": data.get("uvIndex"),
-            "is_daytime": data.get("isDaytime", True)
+            "is_daytime": data.get("isDaytime", True),
+            "source": "google",
+            "observed_at": data.get("currentTime"),
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
         }
 
-    except requests.exceptions.Timeout:
-        print("[WEATHER ERROR] Timeout")
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
         return None
 
-    except Exception as e:
-        print(f"[WEATHER ERROR] {e}")
-        return None
+
+def get_weather(lat: float, lon: float) -> dict | None:
+    return _google_weather(lat, lon) or get_open_meteo_weather(lat, lon)

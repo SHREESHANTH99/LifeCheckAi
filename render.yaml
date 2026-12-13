@@ -9,8 +9,12 @@ services:
     startCommand: gunicorn -k uvicorn.workers.UvicornWorker -b 0.0.0.0:$PORT lifecheckai.backend.app.main:app
     healthCheckPath: /health
     envVars:
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: AUTO_TRAIN_ON_STARTUP
+        value: "false"
       - key: PYTHON_VERSION
-        value: 3.11.9
+        value: "3.12.10"
       - key: GEOCODING_COUNTRY
         value: IN
       - key: GEOCODING_REGION

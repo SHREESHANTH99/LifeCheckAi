@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { Zap } from 'lucide-react';
+import React from 'react';
+import { Droplets, ThermometerSun, Wind, Zap } from 'lucide-react';
 
 interface SuggestedPromptsProps {
   suggestions: string[];
@@ -23,11 +23,11 @@ export const SuggestedPrompts: React.FC<SuggestedPromptsProps> = ({ suggestions,
           let Icon = Zap;
           const lower = prompt.toLowerCase();
           if (lower.includes('air') || lower.includes('aqi') || lower.includes('smog') || lower.includes('pollution')) {
-            Icon = require('lucide-react').Wind;
+            Icon = Wind;
           } else if (lower.includes('weather') || lower.includes('temperature') || lower.includes('heat') || lower.includes('cold')) {
-            Icon = require('lucide-react').ThermometerSun;
+            Icon = ThermometerSun;
           } else if (lower.includes('water') || lower.includes('drink')) {
-            Icon = require('lucide-react').Droplets;
+            Icon = Droplets;
           }
 
           return (

@@ -35,9 +35,18 @@ export interface WaterResolvedPlace {
   city?: string | null;
   formatted_address?: string | null;
   state?: string | null;
+  coordinate_source?: string;
 }
 
 export interface WaterPrediction {
+  bis_status?: "drinkable" | "unverified" | "not_drinkable";
+  untested_critical_params?: string[];
+  deterioration_risk_prob?: number | null;
+  shap_drivers?: {
+    feature: string;
+    impact: number;
+    direction: "increases_risk" | "decreases_risk";
+  }[];
   state: string;
   scope: "state" | "station" | "nearby";
   matched_station?: {
@@ -91,12 +100,13 @@ export interface WaterTrends {
 }
 
 export interface WaterModelMetrics {
+  group_cv_roc_auc?: number | null;
   accuracy: number;
   precision: number;
   recall: number;
   f1_score: number;
   roc_auc: number;
-  oob_score: number;
+  oob_score: number | null;
   confusion_matrix: number[][];
   total_samples: number;
   train_samples: number;

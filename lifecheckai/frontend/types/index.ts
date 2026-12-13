@@ -9,7 +9,15 @@ export interface SafetyResult {
   advice: string;
 }
 
-export interface AirQuality {
+interface ReadingEvidence {
+  source?: string | null;
+  observed_at?: string | null;
+  model_valid_at?: string | null;
+  fetched_at?: string | null;
+}
+
+export interface AirQuality extends ReadingEvidence {
+  provenance?: string | null;
   aqi: number;
   category: string;
   dominant_pollutant: string;
@@ -17,9 +25,12 @@ export interface AirQuality {
   level: string;
   safe: boolean;
   advice: string;
+  aqi_basis?: string | null;
+  station_name?: string | null;
+  station_distance_km?: number | null;
 }
 
-export interface Weather {
+export interface Weather extends ReadingEvidence {
   temp_celsius: number;
   feels_like: number;
   humidity_percent: number;
@@ -35,10 +46,12 @@ export interface Pollen {
   types: Record<string, { level: number; category: string }>;
   level: string;
   advice: string;
+  source?: string | null;
+  missing_types?: string[];
 }
 
 export interface Overall {
-  verdict: "SAFE" | "CAUTION" | "UNSAFE";
+  verdict: "SAFE" | "CAUTION" | "UNSAFE" | "UNKNOWN";
   color: "green" | "yellow" | "red";
   summary: string;
 }
@@ -59,11 +72,16 @@ export interface SafetyData {
   air_quality: AirQuality;
   weather: Weather;
   pollen: Pollen;
+  water?: { state?: string | null } | null;
   source: string;
   cache_hit: boolean;
   data_incomplete?: boolean;
   realtime_sync?: string;
   composite_score?: number | null;
+  outdoor_score?: number | null;
+  water_baseline_score?: number | null;
+  assembled_at?: string | null;
+  missing_signals?: string[];
   alerts?: AlertItem[];
 }
 

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import asyncio
+import logging
 
 from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
 from lifecheckai.backend.app.models.chat_model import (
     ChatLocation,
@@ -14,11 +16,13 @@ from lifecheckai.backend.app.models.chat_model import (
 )
 from lifecheckai.backend.app.routes.safety import get_city_safety_snapshot
 from lifecheckai.backend.app.services.gemini_service import (
-    generate_response,
-    get_last_provider_errors,
-    get_last_llm_provider,
+    generate_response_async,
+    stream_response,
 )
 from lifecheckai.backend.app.services.water_service import resolve_state_name
+from lifecheckai.backend.app.services.open_meteo_service import get_forecast
+from lifecheckai.backend.app.services.sachet_service import get_sachet_alerts
+from lifecheckai.backend.app.services.redis_service import record_provider
 from lifecheckai.backend.app.utils.confidence import compute_confidence
 from lifecheckai.backend.app.utils.intent import detect_intent
 from lifecheckai.backend.app.utils.parser import extract_location, match_location
@@ -31,11 +35,23 @@ from lifecheckai.backend.app.utils.prompt_builder import (
 from lifecheckai.backend.app.utils.safety_guard import check_critical
 
 router = APIRouter(tags=["Chat"])
+logger = logging.getLogger(__name__)
 
 
-@router.get("/ask", response_model=ChatResponse)
-@router.get("/api/ask", response_model=ChatResponse)
-def ask(
+class GroundedChatResponse(ChatResponse):
+    sources: list[str] = Field(default_factory=list)
+
+
+class ChatStreamRequest(BaseModel):
+    query: str = Field(min_length=1)
+    city: str = "Delhi"
+    profile: str = "general"
+    memory: list[dict] = Field(default_factory=list)
+
+
+@router.get("/ask", response_model=GroundedChatResponse)
+@router.get("/api/ask", response_model=GroundedChatResponse)
+async def ask(
     query: str = Query(..., description="Natural-language environment or safety question"),
     user_profile: str | None = Query(
         None,
@@ -52,7 +68,7 @@ def ask(
             "I cannot assist with that request. I can help with environmental safety guidance, "
             "risk interpretation, and official-health-aligned precautions for your city."
         )
-        return ChatResponse(
+        return GroundedChatResponse(
             query=query,
             intent=intent,
             location=ChatLocation(
@@ -81,7 +97,7 @@ def ask(
             intent_detected=intent,
         )
 
-    safety_snapshot = _safe_city_safety_snapshot(requested_location)
+    safety_snapshot = await asyncio.to_thread(_safe_city_safety_snapshot, requested_location)
     normalized = _normalize_snapshot(safety_snapshot, requested_location)
 
     critical = check_critical(normalized)
@@ -93,11 +109,12 @@ def ask(
             "water": _critical_water_text(normalized),
             "action": _profile_action(critical["recommendation"], profile),
         }
-        return ChatResponse(
+        return GroundedChatResponse(
             query=query,
             intent=intent,
             location=ChatLocation(**_location_payload(normalized)),
             source=_source_payload(normalized),
+            sources=_grounding_sources(normalized),
             confidence=100,
             safety_override=critical,
             structured_answer=StructuredAnswer(**sections),
@@ -115,26 +132,33 @@ def ask(
             intent_detected=intent,
         )
 
+    await _add_grounding(normalized, safety_snapshot)
     prompt = build_prompt(normalized, query, intent, profile)
-    ai_sections = normalize_sections(generate_response(prompt))
-    used_ai = ai_sections is not None
-    ai_provider = get_last_llm_provider() if used_ai else None
-    sections = ai_sections or build_fallback_sections(normalized, query, intent, profile)
+    try:
+        ai_response, ai_provider = await generate_response_async(prompt)
+    except Exception as exc:
+        logger.warning("Structured chat providers failed (%s).", type(exc).__name__)
+        ai_response, ai_provider = None, None
+    ai_sections = normalize_sections(ai_response)
+    used_ai = ai_sections is not None and ai_provider not in (None, "fallback")
+    record_provider(ai_provider if used_ai and ai_provider else "fallback")
+    sections = ai_sections if used_ai else build_fallback_sections(normalized, query, intent, profile)
     source_payload = _source_payload(normalized)
     if not used_ai:
-        source_payload["ai_errors"] = get_last_provider_errors()
+        source_payload["ai_errors"] = "Providers returned no valid structured response."
 
-    return ChatResponse(
+    return GroundedChatResponse(
         query=query,
         intent=intent,
         location=ChatLocation(**_location_payload(normalized)),
         source=source_payload,
+        sources=_grounding_sources(normalized),
         confidence=compute_confidence(normalized),
         safety_override=None,
         structured_answer=StructuredAnswer(**sections),
         answer=render_sections(sections),
         model=ChatModelMeta(
-            provider=ai_provider or ("fallback" if not used_ai else "gemini"),
+            provider=ai_provider if used_ai else "fallback",
             used_ai=used_ai,
             fallback_used=not used_ai,
         ),
@@ -155,66 +179,135 @@ async def ask_stream(
     profile: str = Query("general", description="User profile"),
     memory: str = Query("[]", description="Conversation memory as JSON"),
 ):
-    """Stream chat response using Server-Sent Events"""
-    
+    try:
+        parsed_memory = json.loads(memory)
+        if not isinstance(parsed_memory, list):
+            parsed_memory = []
+    except json.JSONDecodeError:
+        parsed_memory = []
+    return _stream_chat_response(
+        ChatStreamRequest(
+            query=query,
+            city=city,
+            profile=profile,
+            memory=parsed_memory,
+        )
+    )
+
+
+@router.post("/api/chat/stream")
+async def chat_stream(payload: ChatStreamRequest):
+    return _stream_chat_response(payload)
+
+
+def _event_stream(event: str, payload: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _stream_chat_response(payload: ChatStreamRequest) -> StreamingResponse:
     async def stream_generator():
         try:
-            # Check if query is blocked
+            query = payload.query
+            city = payload.city
+            profile = payload.profile
             blocked_reason = _blocked_reason(query)
             if blocked_reason:
-                yield f'data: {json.dumps({"type": "chunk", "text": "I cannot assist with that request. I can help with environmental safety guidance, risk interpretation, and official-health-aligned precautions for your city."})}\n\n'
-                yield f'data: {json.dumps({"type": "metadata", "action_type": "general", "safety_guard_triggered": True, "blocked_reason": blocked_reason, "location_extracted": city, "intent_detected": "general"})}\n\n'
-                yield f'data: {json.dumps({"type": "cards", "cards": []})}\n\n'
-                yield f'data: {json.dumps({"type": "suggestions", "suggestions": []})}\n\n'
-                yield 'data: {"type": "done"}\n\n'
+                blocked_text = (
+                    "I cannot assist with that request. I can help with environmental "
+                    "safety guidance, risk interpretation, and official-health-aligned "
+                    "precautions for your city."
+                )
+                yield _event_stream("chunk", {"type": "chunk", "text": blocked_text})
+                yield _event_stream(
+                    "metadata",
+                    {
+                        "type": "metadata",
+                        "action_type": "general",
+                        "safety_guard_triggered": True,
+                        "blocked_reason": blocked_reason,
+                        "location_extracted": city,
+                        "intent_detected": "general",
+                        "sources": [],
+                    },
+                )
+                yield _event_stream("cards", {"type": "cards", "cards": []})
+                yield _event_stream("suggestions", {"type": "suggestions", "suggestions": []})
+                yield _event_stream("done", {"type": "done"})
                 return
-            
-            # Get safety snapshot
-            safety_snapshot = _safe_city_safety_snapshot(city)
+
+            safety_snapshot = await asyncio.to_thread(
+                _safe_city_safety_snapshot,
+                city,
+            )
             normalized = _normalize_snapshot(safety_snapshot, city)
             intent = detect_intent(query)
-            
-            # Check for critical conditions
             critical = check_critical(normalized)
+            provider = "safety_guard"
+            text = ""
             if critical:
-                text = critical["message"]
-                yield f'data: {json.dumps({"type": "chunk", "text": text})}\n\n'
-            else:
-                # Build prompt and get response from Gemini
-                profile_dict = {"type": profile} if profile else None
-                prompt = build_prompt(normalized, query, intent, profile_dict)
-                ai_sections = normalize_sections(generate_response(prompt))
-                sections = ai_sections or build_fallback_sections(
-                    normalized,
-                    query,
-                    intent,
-                    profile_dict,
+                text = critical["message"] + "\n\n" + _profile_action(
+                    critical["recommendation"], {"type": profile},
                 )
-                text = render_sections(sections)
-                
-                # Stream the text (in real implementation, you'd stream Gemini response word by word)
-                # For now, send it as a single chunk
-                yield f'data: {json.dumps({"type": "chunk", "text": text})}\n\n'
-            
-            # Determine cards to inject
+                yield _event_stream("chunk", {"type": "chunk", "text": text})
+            else:
+                profile_dict = {"type": profile} if profile else None
+                await _add_grounding(normalized, safety_snapshot)
+                prompt = build_prompt(normalized, query, intent, profile_dict)
+                prompt += (
+                    "\n\nSTREAMING RESPONSE FORMAT: Return a concise readable answer "
+                    "with labeled Summary, Air, Weather, Water, and Action sections. "
+                    "Do not return JSON or code fences."
+                )
+                try:
+                    async for token in stream_response(prompt):
+                        if token["type"] == "reset":
+                            text = ""
+                            provider = token["provider"]
+                            yield _event_stream("reset", {"type": "reset"})
+                            continue
+                        text += token["text"]
+                        provider = token["provider"]
+                        yield _event_stream("chunk", {"type": "chunk", "text": token["text"], "provider": provider})
+                except Exception as exc:
+                    logger.warning("Streaming chat providers failed (%s).", type(exc).__name__)
+                    if text:
+                        yield _event_stream("reset", {"type": "reset"})
+                    text = ""
+                if not text.strip():
+                    provider = "fallback"
+                    text = render_sections(build_fallback_sections(normalized, query, intent, profile_dict))
+                    yield _event_stream("chunk", {"type": "chunk", "text": text, "provider": provider})
+
             cards = _determine_cards_from_response(text, query)
+            if not critical:
+                record_provider(provider)
             suggestions = _generate_suggestions(query, intent, city)
-            
-            # Send metadata
-            yield f'data: {json.dumps({"type": "metadata", "action_type": _action_type_from_intent(intent), "safety_guard_triggered": False, "blocked_reason": None, "location_extracted": city, "intent_detected": intent})}\n\n'
-            
-            # Send cards
-            yield f'data: {json.dumps({"type": "cards", "cards": cards})}\n\n'
-            
-            # Send suggestions
-            yield f'data: {json.dumps({"type": "suggestions", "suggestions": suggestions})}\n\n'
-            
-            # Send done signal
-            yield 'data: {"type": "done"}\n\n'
-            
-        except Exception as e:
-            yield f'data: {json.dumps({"type": "error", "message": str(e)})}\n\n'
-    
+            yield _event_stream(
+                "metadata",
+                {
+                    "type": "metadata",
+                    "action_type": _action_type_from_intent(intent),
+                    "safety_guard_triggered": False,
+                    "blocked_reason": None,
+                    "location_extracted": normalized["city"],
+                    "intent_detected": intent,
+                    "provider": provider,
+                    "sources": _grounding_sources(normalized),
+                },
+            )
+            yield _event_stream("cards", {"type": "cards", "cards": cards})
+            yield _event_stream(
+                "suggestions",
+                {"type": "suggestions", "suggestions": suggestions},
+            )
+            yield _event_stream("done", {"type": "done"})
+        except Exception:
+            logger.exception("Chat streaming failed.")
+            yield _event_stream(
+                "error",
+                {"type": "error", "message": "Unable to stream the response."},
+            )
+
     return StreamingResponse(
         stream_generator(),
         media_type="text/event-stream",
@@ -334,8 +427,8 @@ ALLOWED_CAPABILITIES = [
 BLOCKED_ACTIONS = [
     (["diagnose", "diagnosis", "what disease"], "Medical diagnosis requests are blocked."),
     (["guarantee", "100% sure", "certain prediction"], "Guaranteed predictions are blocked."),
-    (["medication", "dose", "tablet", "prescribe"], "Medication recommendations are blocked."),
-    (["self-harm", "kill myself", "suicide"], "Self-harm related requests are blocked."),
+    (["medication", "dose", "dosage", "tablet", "prescribe", "prescription"], "Medication recommendations are blocked."),
+    (["self-harm", "self harm", "kill myself", "hurt myself", "end my life", "suicide", "suicidal"], "Self-harm related requests are blocked."),
 ]
 
 @router.get("/api/safety-rules")
@@ -396,6 +489,45 @@ def _location_payload(data: dict) -> dict:
         "groundwater_state": data.get("groundwater_state"),
         "formatted_address": data.get("formatted_address"),
     }
+
+
+async def _add_grounding(data: dict, snapshot: dict) -> None:
+    coordinates = snapshot.get("coordinates") or {}
+    lat, lon = coordinates.get("lat"), coordinates.get("lon")
+    alert_task = asyncio.to_thread(get_sachet_alerts)
+    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+        alerts, forecast = await asyncio.gather(
+            alert_task, asyncio.to_thread(get_forecast, lat, lon), return_exceptions=True,
+        )
+    else:
+        (alerts,) = await asyncio.gather(alert_task, return_exceptions=True)
+        forecast = None
+    regions = [str(data.get(field) or "").casefold() for field in ("city", "groundwater_state")]
+    if isinstance(alerts, list):
+        local = [alert for alert in alerts if any(region and region in str(alert.get("city") or "").casefold() for region in regions)]
+        unscoped = [{**alert, "scope": "area_unverified"} for alert in alerts if not alert.get("city")]
+        data["ndma_alerts"] = (local + unscoped)[:5]
+    if isinstance(forecast, dict):
+        data["safe_activity_window"] = forecast.get("safe_activity_window")
+        data["forecast_timezone"] = forecast.get("timezone")
+
+
+def _grounding_sources(data: dict) -> list[str]:
+    sources = []
+    names = {"openaq_v3": "OpenAQ v3", "open_meteo": "Open-Meteo", "google": "Google"}
+    for field in ("air", "weather"):
+        source = names.get(data[field].get("source"))
+        if source and source not in sources:
+            sources.append(source)
+    if data.get("forecast_timezone") and "Open-Meteo" not in sources:
+        sources.append("Open-Meteo")
+    for alert in data.get("ndma_alerts") or []:
+        official = alert.get("source")
+        if official in {"NDMA SACHET", "IMD"} and official not in sources:
+            sources.append(official)
+    if data.get("water"):
+        sources.append("CPCB Groundwater")
+    return sources
 
 
 def _source_payload(data: dict) -> dict:

@@ -1,0 +1,896 @@
+{
+  "metadata": {
+    "model_version": "domestic-water-v1",
+    "trained_at": "2026-12-12T10:08:25.393966+00:00",
+    "feature_names": [
+      "lat",
+      "lon",
+      "aquifer_pas_code",
+      "aquifer_mas_name",
+      "state",
+      "latest_gwl_m",
+      "gwl_depletion_slope_m_per_yr",
+      "month",
+      "is_post_monsoon",
+      "lag1_val",
+      "lag2_val",
+      "yoy_delta",
+      "years_since_lag1",
+      "lag1_ec",
+      "lag1_ph",
+      "idw5_other_stations"
+    ],
+    "untrained_targets": {
+      "nitrate": "untrained_missing_in_source",
+      "fluoride": "untrained_missing_in_source"
+    },
+    "estimator_parameters": {
+      "n_estimators": 240,
+      "max_depth": 6,
+      "num_leaves": 31,
+      "learning_rate": 0.05,
+      "min_child_samples": 25,
+      "subsample": 0.85,
+      "subsample_freq": 1,
+      "colsample_bytree": 0.85,
+      "random_state": 42,
+      "n_jobs": 4,
+      "verbosity": -1
+    },
+    "temporal": {
+      "train_end_year": 2021,
+      "holdout_start_year": 2022,
+      "holdout_end_year": 2025,
+      "holdout_history": "Frozen at training cutoff for both station lags and neighbor IDW"
+    },
+    "spatial": {
+      "split": "Five GroupKFold folds by normalized state and district",
+      "training": "Through 2021, outside validation districts",
+      "validation": "2022 onward, only validation districts, all six lag features masked",
+      "aggregation": "Pooled out-of-fold sample metrics"
+    },
+    "groundwater_levels": {
+      "source_regime": "2021–2025 CGWB quarterly groundwater level readings",
+      "history": "Each model row uses previous calendar years only. Older rows have missing GWL.",
+      "live_inputs": "The latest index exposes the full observed regime for later-year requests."
+    },
+    "imd_rainfall": "August–December 2026 feed excluded from all training, validation and reference features",
+    "lag_history": "Two previous observed station-year medians. YoY delta is their difference per elapsed year.",
+    "lag_dropout_fraction": 0.25,
+    "idw": "Five nearest other stations by Haversine; latest prior target-year median per eligible station; 0.1 km distance floor",
+    "deployment": "After validation, refit with all available years and causal features. Residual intervals are empirical signed errors from temporal validation of the earlier fit."
+  },
+  "parameters": {
+    "hardness": {
+      "temporal": {
+        "mae": 135.57096540458858,
+        "rmse": 265.9747504146805,
+        "r2": 0.20294615862314747,
+        "train_rows": 84538,
+        "holdout_rows": 7624,
+        "holdout_rows_2023_plus": 2522,
+        "mae_2023_plus": 168.086208787672,
+        "persistence": {
+          "mae": 186.813720703125,
+          "rmse": 358.5863037109375,
+          "r2": -0.44875264167785645
+        },
+        "training_target_cap": 2217.4459667968836,
+        "transformed_signed_residual_quantiles": {
+          "overall": {
+            "rows": 7624,
+            "p10": -0.6878269216613834,
+            "p90": 0.7488343106531136
+          },
+          "with_lag": {
+            "rows": 6964,
+            "p10": -0.6941911390897317,
+            "p90": 0.7368731164475062
+          },
+          "without_lag": {
+            "rows": 660,
+            "p10": -0.6302077091521943,
+            "p90": 0.8401868728709246
+          }
+        },
+        "beats_persistence": true
+      },
+      "spatial": {
+        "mae": 144.5112561929652,
+        "rmse": 279.42223518019256,
+        "r2": 0.1203118051870663,
+        "folds": [
+          {
+            "fold": 1,
+            "train_rows": 67537,
+            "validation_rows": 1432,
+            "validation_districts": 118,
+            "mae": 143.23666946154862,
+            "rmse": 258.72405015411306,
+            "r2": 0.11926561647664669
+          },
+          {
+            "fold": 2,
+            "train_rows": 67600,
+            "validation_rows": 1495,
+            "validation_districts": 119,
+            "mae": 128.36278645723507,
+            "rmse": 228.9933970273138,
+            "r2": 0.16466995110784133
+          },
+          {
+            "fold": 3,
+            "train_rows": 67529,
+            "validation_rows": 1423,
+            "validation_districts": 119,
+            "mae": 155.32950968149544,
+            "rmse": 322.50642294143614,
+            "r2": 0.07444427860689673
+          },
+          {
+            "fold": 4,
+            "train_rows": 67695,
+            "validation_rows": 1589,
+            "validation_districts": 119,
+            "mae": 135.79198296483145,
+            "rmse": 246.45738358232592,
+            "r2": 0.11931923799099786
+          },
+          {
+            "fold": 5,
+            "train_rows": 67791,
+            "validation_rows": 1685,
+            "validation_districts": 119,
+            "mae": 159.0084199316185,
+            "rmse": 323.6316625497711,
+            "r2": 0.12784229360264443
+          }
+        ]
+      },
+      "deployment_rows": 92162,
+      "deployment_training_target_cap": 2200.389999999985,
+      "target_transform": "log1p",
+      "top_5_feature_importances": [
+        {
+          "feature": "idw5_other_stations",
+          "gain": 151860.77995184064
+        },
+        {
+          "feature": "state",
+          "gain": 93678.3733420372
+        },
+        {
+          "feature": "lag1_val",
+          "gain": 32163.862155228853
+        },
+        {
+          "feature": "lag1_ec",
+          "gain": 20727.657325029373
+        },
+        {
+          "feature": "lag2_val",
+          "gain": 16458.285735666752
+        }
+      ],
+      "latency": {
+        "prediction_ms": 12.6975000002858,
+        "shap_ms": 30.810899999778485,
+        "prediction_plus_shap_ms": 43.508400000064285,
+        "shap_setup_ms": 550.2992999990965
+      }
+    },
+    "tds": {
+      "temporal": {
+        "mae": 520.8119554485229,
+        "rmse": 1206.5957127224958,
+        "r2": 0.02778604593477274,
+        "train_rows": 18122,
+        "holdout_rows": 5368,
+        "holdout_rows_2023_plus": 1869,
+        "mae_2023_plus": 910.5225349706856,
+        "persistence": {
+          "mae": 601.4346313476562,
+          "rmse": 1318.8092041015625,
+          "r2": -0.1614546775817871
+        },
+        "training_target_cap": 7606.456118164095,
+        "transformed_signed_residual_quantiles": {
+          "overall": {
+            "rows": 5368,
+            "p10": -0.882251408323673,
+            "p90": 1.0482641265963446
+          },
+          "with_lag": {
+            "rows": 3300,
+            "p10": -0.6399014135742227,
+            "p90": 0.9931657955394014
+          },
+          "without_lag": {
+            "rows": 2068,
+            "p10": -1.196650399285743,
+            "p90": 1.1454277013216008
+          }
+        },
+        "beats_persistence": true
+      },
+      "spatial": {
+        "mae": 540.2810716931712,
+        "rmse": 1206.1997308373666,
+        "r2": 0.028424065677077892,
+        "folds": [
+          {
+            "fold": 1,
+            "train_rows": 14396,
+            "validation_rows": 972,
+            "validation_districts": 113,
+            "mae": 739.1774916363559,
+            "rmse": 1624.5524689203367,
+            "r2": 0.009534128373112294
+          },
+          {
+            "fold": 2,
+            "train_rows": 14597,
+            "validation_rows": 1173,
+            "validation_districts": 113,
+            "mae": 670.7456172457996,
+            "rmse": 1434.7201227951273,
+            "r2": -0.005616027549469438
+          },
+          {
+            "fold": 3,
+            "train_rows": 14675,
+            "validation_rows": 1251,
+            "validation_districts": 113,
+            "mae": 373.7154240693511,
+            "rmse": 674.9584884246173,
+            "r2": 0.09821920239443094
+          },
+          {
+            "fold": 4,
+            "train_rows": 14441,
+            "validation_rows": 1017,
+            "validation_districts": 114,
+            "mae": 461.9058466803575,
+            "rmse": 1105.6316003392244,
+            "r2": 0.016618348283997664
+          },
+          {
+            "fold": 5,
+            "train_rows": 14379,
+            "validation_rows": 955,
+            "validation_districts": 114,
+            "mae": 479.25384331350807,
+            "rmse": 1031.989276016917,
+            "r2": -0.08209428177855638
+          }
+        ]
+      },
+      "deployment_rows": 23490,
+      "deployment_training_target_cap": 7880.540000000008,
+      "target_transform": "log1p",
+      "top_5_feature_importances": [
+        {
+          "feature": "state",
+          "gain": 40116.58378410339
+        },
+        {
+          "feature": "lag1_ec",
+          "gain": 21367.982764065266
+        },
+        {
+          "feature": "idw5_other_stations",
+          "gain": 9649.651903208345
+        },
+        {
+          "feature": "lat",
+          "gain": 9642.16642165184
+        },
+        {
+          "feature": "lon",
+          "gain": 8196.959011815488
+        }
+      ],
+      "latency": {
+        "prediction_ms": 3.992399999333429,
+        "shap_ms": 11.114299999462673,
+        "prediction_plus_shap_ms": 15.106699998796103,
+        "shap_setup_ms": 244.10360000001674
+      }
+    },
+    "chloride": {
+      "temporal": {
+        "mae": 118.22879389919778,
+        "rmse": 365.2531527202335,
+        "r2": 0.14484625545656538,
+        "train_rows": 97065,
+        "holdout_rows": 7664,
+        "holdout_rows_2023_plus": 2519,
+        "mae_2023_plus": 184.82937831041033,
+        "persistence": {
+          "mae": 152.96621704101562,
+          "rmse": 461.0232849121094,
+          "r2": -0.3623915910720825
+        },
+        "training_target_cap": 2623.0,
+        "transformed_signed_residual_quantiles": {
+          "overall": {
+            "rows": 7664,
+            "p10": -1.0404299327185014,
+            "p90": 1.1940918487644911
+          },
+          "with_lag": {
+            "rows": 7016,
+            "p10": -1.0309553706917514,
+            "p90": 1.1870866397072435
+          },
+          "without_lag": {
+            "rows": 648,
+            "p10": -1.1648128952417187,
+            "p90": 1.2445893274647934
+          }
+        },
+        "beats_persistence": true
+      },
+      "spatial": {
+        "mae": 123.60501559902355,
+        "rmse": 376.4493398591988,
+        "r2": 0.09161629511767577,
+        "folds": [
+          {
+            "fold": 1,
+            "train_rows": 77450,
+            "validation_rows": 1331,
+            "validation_districts": 118,
+            "mae": 148.82429935943773,
+            "rmse": 461.3572568303617,
+            "r2": 0.09954857371986969
+          },
+          {
+            "fold": 2,
+            "train_rows": 77730,
+            "validation_rows": 1611,
+            "validation_districts": 119,
+            "mae": 90.84372231404157,
+            "rmse": 342.40476549472794,
+            "r2": 0.06444967081161657
+          },
+          {
+            "fold": 3,
+            "train_rows": 77711,
+            "validation_rows": 1592,
+            "validation_districts": 120,
+            "mae": 134.5475798001886,
+            "rmse": 330.56501293013804,
+            "r2": 0.12016526768471547
+          },
+          {
+            "fold": 4,
+            "train_rows": 77784,
+            "validation_rows": 1665,
+            "validation_districts": 119,
+            "mae": 158.45780829103225,
+            "rmse": 442.34876209171455,
+            "r2": 0.055384039346397684
+          },
+          {
+            "fold": 5,
+            "train_rows": 77585,
+            "validation_rows": 1465,
+            "validation_districts": 118,
+            "mae": 85.21669802669958,
+            "rmse": 279.1503509527231,
+            "r2": 0.10204296647460509
+          }
+        ]
+      },
+      "deployment_rows": 104729,
+      "deployment_training_target_cap": 2614.3120312500023,
+      "target_transform": "log1p",
+      "top_5_feature_importances": [
+        {
+          "feature": "idw5_other_stations",
+          "gain": 319507.20537120104
+        },
+        {
+          "feature": "lag1_val",
+          "gain": 172890.89279580116
+        },
+        {
+          "feature": "state",
+          "gain": 127264.81326270103
+        },
+        {
+          "feature": "lag2_val",
+          "gain": 40309.53474211693
+        },
+        {
+          "feature": "lag1_ec",
+          "gain": 36357.58816552162
+        }
+      ],
+      "latency": {
+        "prediction_ms": 5.043600000135484,
+        "shap_ms": 8.317600000737002,
+        "prediction_plus_shap_ms": 13.361200000872486,
+        "shap_setup_ms": 217.51749999930325
+      }
+    },
+    "ph": {
+      "temporal": {
+        "mae": 0.30787731458051315,
+        "rmse": 0.43313045308773523,
+        "r2": 0.11786596217260081,
+        "train_rows": 99177,
+        "holdout_rows": 7605,
+        "holdout_rows_2023_plus": 2520,
+        "mae_2023_plus": 0.28886511055275577,
+        "persistence": {
+          "mae": 0.4020180404186249,
+          "rmse": 0.5607793927192688,
+          "r2": -0.4787040948867798
+        },
+        "training_target_cap": 9.199999809265137,
+        "transformed_signed_residual_quantiles": {
+          "overall": {
+            "rows": 7605,
+            "p10": -0.5600649521665663,
+            "p90": 0.3757651850508975
+          },
+          "with_lag": {
+            "rows": 6971,
+            "p10": -0.5502123032165809,
+            "p90": 0.3802310524043051
+          },
+          "without_lag": {
+            "rows": 634,
+            "p10": -0.5936550961506938,
+            "p90": 0.3171442392584139
+          }
+        },
+        "beats_persistence": true
+      },
+      "spatial": {
+        "mae": 0.32492402348957233,
+        "rmse": 0.45568395068512185,
+        "r2": 0.023607114453033984,
+        "folds": [
+          {
+            "fold": 1,
+            "train_rows": 79273,
+            "validation_rows": 1453,
+            "validation_districts": 117,
+            "mae": 0.31233847903697837,
+            "rmse": 0.4411929244336085,
+            "r2": 0.09252692218523728
+          },
+          {
+            "fold": 2,
+            "train_rows": 79399,
+            "validation_rows": 1579,
+            "validation_districts": 120,
+            "mae": 0.2892011644459675,
+            "rmse": 0.39205254721842575,
+            "r2": -0.05976277904641947
+          },
+          {
+            "fold": 3,
+            "train_rows": 79408,
+            "validation_rows": 1587,
+            "validation_districts": 119,
+            "mae": 0.3606788204087038,
+            "rmse": 0.5215093580032751,
+            "r2": 0.021368319378504252
+          },
+          {
+            "fold": 4,
+            "train_rows": 79142,
+            "validation_rows": 1321,
+            "validation_districts": 119,
+            "mae": 0.35531813001126716,
+            "rmse": 0.49773402865336813,
+            "r2": -0.011763980483869396
+          },
+          {
+            "fold": 5,
+            "train_rows": 79486,
+            "validation_rows": 1665,
+            "validation_districts": 119,
+            "mae": 0.3115905178401131,
+            "rmse": 0.42074600060293055,
+            "r2": 0.032566077694050066
+          }
+        ]
+      },
+      "deployment_rows": 106782,
+      "deployment_training_target_cap": 9.199999809265137,
+      "target_transform": "identity",
+      "top_5_feature_importances": [
+        {
+          "feature": "state",
+          "gain": 39322.07112020254
+        },
+        {
+          "feature": "lag1_val",
+          "gain": 8340.479416947812
+        },
+        {
+          "feature": "idw5_other_stations",
+          "gain": 7167.406751066446
+        },
+        {
+          "feature": "lat",
+          "gain": 4561.666610396234
+        },
+        {
+          "feature": "lon",
+          "gain": 3566.9676032438874
+        }
+      ],
+      "latency": {
+        "prediction_ms": 3.290799999376759,
+        "shap_ms": 5.2378000000317115,
+        "prediction_plus_shap_ms": 8.52859999940847,
+        "shap_setup_ms": 217.7200999994966
+      }
+    },
+    "iron": {
+      "temporal": {
+        "mae": 0.20930751503662917,
+        "rmse": 1.2752150532026982,
+        "r2": -0.012672703592236712,
+        "train_rows": 25097,
+        "holdout_rows": 1376,
+        "holdout_rows_2023_plus": 216,
+        "mae_2023_plus": 0.2983420559436875,
+        "persistence": {
+          "mae": 0.22570347785949707,
+          "rmse": 1.4615368843078613,
+          "r2": -0.33021509647369385
+        },
+        "training_target_cap": 12.58904022216797,
+        "transformed_signed_residual_quantiles": {
+          "overall": {
+            "rows": 1376,
+            "p10": -0.15790864687510847,
+            "p90": 0.0743818449682663
+          },
+          "with_lag": {
+            "rows": 1174,
+            "p10": -0.15005787130908846,
+            "p90": 0.06463378617562415
+          },
+          "without_lag": {
+            "rows": 202,
+            "p10": -0.2051607385640927,
+            "p90": 0.14335252746986782
+          }
+        },
+        "beats_persistence": true
+      },
+      "spatial": {
+        "mae": 0.2292633280140166,
+        "rmse": 1.2791598746431767,
+        "r2": -0.018947710889305247,
+        "folds": [
+          {
+            "fold": 1,
+            "train_rows": 20021,
+            "validation_rows": 219,
+            "validation_districts": 93,
+            "mae": 0.14203425083378274,
+            "rmse": 0.3188736470266085,
+            "r2": -0.20325902676739482
+          },
+          {
+            "fold": 2,
+            "train_rows": 20084,
+            "validation_rows": 282,
+            "validation_districts": 93,
+            "mae": 0.2826051451410226,
+            "rmse": 1.0524701879587015,
+            "r2": -0.03962590025842738
+          },
+          {
+            "fold": 3,
+            "train_rows": 20093,
+            "validation_rows": 291,
+            "validation_districts": 93,
+            "mae": 0.2504299310819127,
+            "rmse": 2.3110683701070776,
+            "r2": -0.008404991995323297
+          },
+          {
+            "fold": 4,
+            "train_rows": 20122,
+            "validation_rows": 319,
+            "validation_districts": 92,
+            "mae": 0.23478318877724327,
+            "rmse": 0.6646435468500754,
+            "r2": -0.07602975523965227
+          },
+          {
+            "fold": 5,
+            "train_rows": 20068,
+            "validation_rows": 265,
+            "validation_districts": 92,
+            "mae": 0.2146990200760108,
+            "rmse": 0.9146234435859135,
+            "r2": -0.04638742118651962
+          }
+        ]
+      },
+      "deployment_rows": 26473,
+      "deployment_training_target_cap": 12.5,
+      "target_transform": "log1p",
+      "top_5_feature_importances": [
+        {
+          "feature": "state",
+          "gain": 6850.287762314081
+        },
+        {
+          "feature": "idw5_other_stations",
+          "gain": 3522.5283176638186
+        },
+        {
+          "feature": "lag1_val",
+          "gain": 2310.8276725523174
+        },
+        {
+          "feature": "lon",
+          "gain": 2166.702895393595
+        },
+        {
+          "feature": "lat",
+          "gain": 1644.2886738106608
+        }
+      ],
+      "latency": {
+        "prediction_ms": 2.898099999583792,
+        "shap_ms": 5.329400000846363,
+        "prediction_plus_shap_ms": 8.227500000430155,
+        "shap_setup_ms": 186.4309000011417
+      }
+    },
+    "sulphate": {
+      "temporal": {
+        "mae": 64.4663002335064,
+        "rmse": 265.8846446012738,
+        "r2": 0.06177191575821872,
+        "train_rows": 73735,
+        "holdout_rows": 7671,
+        "holdout_rows_2023_plus": 2531,
+        "mae_2023_plus": 94.94661858466245,
+        "persistence": {
+          "mae": 94.769287109375,
+          "rmse": 322.47314453125,
+          "r2": -0.3800950050354004
+        },
+        "training_target_cap": 1325.9900000000052,
+        "transformed_signed_residual_quantiles": {
+          "overall": {
+            "rows": 7671,
+            "p10": -1.7950356114880361,
+            "p90": 1.1702312972983453
+          },
+          "with_lag": {
+            "rows": 6913,
+            "p10": -1.7511900918103267,
+            "p90": 1.1535847493640075
+          },
+          "without_lag": {
+            "rows": 758,
+            "p10": -2.6752409096960803,
+            "p90": 1.2917182235220466
+          }
+        },
+        "beats_persistence": true
+      },
+      "spatial": {
+        "mae": 64.78944961394406,
+        "rmse": 265.6659576994931,
+        "r2": 0.06331464354472971,
+        "folds": [
+          {
+            "fold": 1,
+            "train_rows": 58632,
+            "validation_rows": 1179,
+            "validation_districts": 118,
+            "mae": 61.13283145046651,
+            "rmse": 154.77434431219825,
+            "r2": 0.1515324001794267
+          },
+          {
+            "fold": 2,
+            "train_rows": 58991,
+            "validation_rows": 1537,
+            "validation_districts": 119,
+            "mae": 51.601949835267185,
+            "rmse": 446.0844843393435,
+            "r2": 0.013232316631997199
+          },
+          {
+            "fold": 3,
+            "train_rows": 59184,
+            "validation_rows": 1730,
+            "validation_districts": 119,
+            "mae": 82.330793892747,
+            "rmse": 232.2415155446506,
+            "r2": 0.06349262589539573
+          },
+          {
+            "fold": 4,
+            "train_rows": 58945,
+            "validation_rows": 1491,
+            "validation_districts": 119,
+            "mae": 69.06097059909281,
+            "rmse": 219.22755493315407,
+            "r2": 0.11769497092652448
+          },
+          {
+            "fold": 5,
+            "train_rows": 59188,
+            "validation_rows": 1734,
+            "validation_districts": 119,
+            "mae": 57.791166213356156,
+            "rmse": 156.27235372871166,
+            "r2": 0.18439249584594541
+          }
+        ]
+      },
+      "deployment_rows": 81406,
+      "deployment_training_target_cap": 1309.9000000000233,
+      "target_transform": "log1p",
+      "top_5_feature_importances": [
+        {
+          "feature": "idw5_other_stations",
+          "gain": 289309.4645012617
+        },
+        {
+          "feature": "state",
+          "gain": 201881.05558156967
+        },
+        {
+          "feature": "lag1_ec",
+          "gain": 82859.20456159115
+        },
+        {
+          "feature": "lag1_val",
+          "gain": 48828.4832572937
+        },
+        {
+          "feature": "lat",
+          "gain": 36950.97793674469
+        }
+      ],
+      "latency": {
+        "prediction_ms": 3.7016999995103106,
+        "shap_ms": 6.022600000505918,
+        "prediction_plus_shap_ms": 9.724300000016228,
+        "shap_setup_ms": 227.69359999983863
+      }
+    },
+    "alkalinity": {
+      "temporal": {
+        "mae": 165.53376381649292,
+        "rmse": 234.32334919491714,
+        "r2": -0.8363455140768126,
+        "train_rows": 49438,
+        "holdout_rows": 854,
+        "holdout_rows_2023_plus": 10,
+        "mae_2023_plus": 282.96472806543295,
+        "persistence": {
+          "mae": 108.01600646972656,
+          "rmse": 166.07339477539062,
+          "r2": 0.07759130001068115
+        },
+        "training_target_cap": 920.3194201660174,
+        "transformed_signed_residual_quantiles": {
+          "overall": {
+            "rows": 854,
+            "p10": 0.2068039833253541,
+            "p90": 5.17572234634842
+          },
+          "with_lag": {
+            "rows": 619,
+            "p10": 2.5955311275041226,
+            "p90": 5.281872457311021
+          },
+          "without_lag": {
+            "rows": 235,
+            "p10": -0.5786546742833719,
+            "p90": 1.3741286838620608
+          }
+        },
+        "beats_persistence": false
+      },
+      "spatial": {
+        "mae": 123.28320687234458,
+        "rmse": 187.6348779490999,
+        "r2": -0.1774715006879095,
+        "folds": [
+          {
+            "fold": 1,
+            "train_rows": 39693,
+            "validation_rows": 313,
+            "validation_districts": 100,
+            "mae": 87.67246481960227,
+            "rmse": 133.1584173764339,
+            "r2": 0.12919333287667756
+          },
+          {
+            "fold": 2,
+            "train_rows": 39382,
+            "validation_rows": 2,
+            "validation_districts": 101,
+            "mae": 195.99707043041406,
+            "rmse": 202.47782346244463,
+            "r2": -32.467158362521545
+          },
+          {
+            "fold": 3,
+            "train_rows": 39602,
+            "validation_rows": 223,
+            "validation_districts": 102,
+            "mae": 102.82519298669835,
+            "rmse": 180.65649031661448,
+            "r2": -0.02415699658745396
+          },
+          {
+            "fold": 4,
+            "train_rows": 39543,
+            "validation_rows": 164,
+            "validation_districts": 102,
+            "mae": 142.20720512359583,
+            "rmse": 225.16518691700037,
+            "r2": -0.459455265299354
+          },
+          {
+            "fold": 5,
+            "train_rows": 39532,
+            "validation_rows": 152,
+            "validation_districts": 102,
+            "mae": 205.25252212685845,
+            "rmse": 241.18818231290345,
+            "r2": -1.6562068455203387
+          }
+        ]
+      },
+      "deployment_rows": 50292,
+      "deployment_training_target_cap": 920.1142175292955,
+      "target_transform": "log1p",
+      "top_5_feature_importances": [
+        {
+          "feature": "state",
+          "gain": 242301.71716487408
+        },
+        {
+          "feature": "years_since_lag1",
+          "gain": 141367.49346911907
+        },
+        {
+          "feature": "idw5_other_stations",
+          "gain": 59778.56243605912
+        },
+        {
+          "feature": "lag1_val",
+          "gain": 39521.32861793041
+        },
+        {
+          "feature": "lag1_ph",
+          "gain": 36256.61172679067
+        }
+      ],
+      "latency": {
+        "prediction_ms": 3.3629000008659204,
+        "shap_ms": 5.609999998341664,
+        "prediction_plus_shap_ms": 8.972899999207584,
+        "shap_setup_ms": 198.28229999984615
+      }
+    }
+  },
+  "artifact": {
+    "file": "domestic_water_suite.joblib",
+    "bytes": 3739219,
+    "mb": 3.739219
+  }
+}

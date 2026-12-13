@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 
 interface ComparisonCardProps {
   cities: [string, string];
-  onDataLoaded?: (data: any) => void;
+  onDataLoaded?: (data: { city1: CityData; city2: CityData }) => void;
 }
 
 interface CityData {

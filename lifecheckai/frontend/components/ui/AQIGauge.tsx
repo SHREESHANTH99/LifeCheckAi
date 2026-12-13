@@ -59,7 +59,6 @@ export function AQIGauge({ aqi, size = "md" }: AQIGaugeProps) {
   const largeArcFlag = progress > 0.5 ? 1 : 0;
   const fillPath = `M ${bgStartX} ${bgStartY} A ${radius} ${radius} 0 ${largeArcFlag} 1 ${fillEndX} ${fillEndY}`;
 
-  const circumference = Math.PI * radius;
 
   return (
     <div className="flex flex-col items-center">

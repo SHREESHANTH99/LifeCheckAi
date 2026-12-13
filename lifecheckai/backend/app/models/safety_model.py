@@ -19,6 +19,15 @@ class Air(BaseModel):
     advice: str | None = None
     category: str | None = None
     dominant_pollutant: str | None = None
+    source: str | None = None
+    aqi_basis: str | None = None
+    observed_at: str | None = None
+    model_valid_at: str | None = None
+    fetched_at: str | None = None
+    station_name: str | None = None
+    station_distance_km: float | None = None
+    provenance: str | None = None
+    pollutants: dict[str, Any] = Field(default_factory=dict)
 
 
 class Weather(BaseModel):
@@ -28,9 +37,16 @@ class Weather(BaseModel):
     advice: str | None = None
     feels_like: float | None = None
     humidity: float | None = None
+    uv_index: float | None = None
+    wind_speed: float | None = None
+    source: str | None = None
+    observed_at: str | None = None
+    model_valid_at: str | None = None
+    fetched_at: str | None = None
 
 
 class Water(BaseModel):
+    state: str | None = None
     trend: str | None = None
     avg_tds: float | None = None
     avg_ph: float | None = None
@@ -55,8 +71,12 @@ class SafetyResponse(BaseModel):
     city: str
     formatted_address: str | None = None
     coordinates: dict[str, float] | None = None
+    assembled_at: str | None = None
+    missing_signals: list[str] = Field(default_factory=list)
     geocoding: dict[str, Any] | None = None
     overall: Overall
+    outdoor_score: float | None = None
+    water_baseline_score: float | None = None
     composite_score: int | None = None
     air: Air
     weather: Weather

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import {
@@ -108,7 +108,7 @@ export function CommandPalette({
   }, [isOpen, query]);
 
   const recent = useMemo(() => {
-    if (typeof window === "undefined") return [] as string[];
+    if (!isOpen || typeof window === "undefined") return [] as string[];
     try {
       const raw = localStorage.getItem(RECENT_KEY);
       if (!raw) return [];
@@ -221,9 +221,7 @@ export function CommandPalette({
     ...(!query.trim() ? recentActions : []),
   ];
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
+  const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
       if (event.key === "ArrowDown") {
         event.preventDefault();
         setSelectedIndex((prev) => (prev + 1) % Math.max(allResults.length, 1));
@@ -245,11 +243,14 @@ export function CommandPalette({
         event.preventDefault();
         close();
       }
-    };
+  });
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => handleKeyDown(event);
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [allResults, close, isOpen, selectedIndex]);
+  }, [isOpen]);
 
   useEffect(() => {
     setSelectedIndex(0);

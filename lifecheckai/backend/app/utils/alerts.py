@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from lifecheckai.backend.app.utils.rules import air_safety
+
 
 def generate_alerts(data: dict) -> list[dict]:
     alerts: list[dict] = []
@@ -14,7 +16,7 @@ def generate_alerts(data: dict) -> list[dict]:
             {
                 "type": "air",
                 "level": "high",
-                "message": "Hazardous air quality",
+                "message": f"{air_safety(aqi)['level']} air quality",
             }
         )
 

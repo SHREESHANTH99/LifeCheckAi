@@ -1,78 +1,54 @@
-"use client";
+﻿"use client";
 
+import { useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Droplets, Map as MapIcon, MessageSquare, Bell } from "lucide-react";
+import { Menu } from "lucide-react";
 import { LogoMark } from "@/components/ui/LogoMark";
 
-
-const marketingLinks = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/#features", label: "Features" },
-  { href: "/#technology", label: "Technology" },
+const links = [
+  { href: "/dashboard", label: "Conditions" },
+  { href: "/water", label: "Water" },
+  { href: "/map", label: "Map" },
+  { href: "/alerts", label: "Alerts" },
+  { href: "/chat", label: "Chat" },
 ];
 
-const appLinks = [
-  { href: "/dashboard", label: "Dashboard", Icon: LayoutDashboard },
-  { href: "/water", label: "Water", Icon: Droplets },
-  { href: "/map", label: "Risk Map", Icon: MapIcon },
-  { href: "/chat", label: "AI Chat", Icon: MessageSquare },
-  { href: "/alerts", label: "Alerts", Icon: Bell },
-];
-
-export function Navbar({ mode = "marketing" }: { mode?: "marketing" | "app" }) {
+export function Navbar() {
   const pathname = usePathname();
+  const menu = useRef<HTMLDetailsElement>(null);
+  const summary = useRef<HTMLElement>(null);
+
+  const navLinks = (close: boolean) => links.map(({ href, label }) => (
+    <Link key={href} href={href} aria-current={pathname === href ? "page" : undefined}
+      onClick={close ? () => { if (menu.current) menu.current.open = false; } : undefined}
+      className={`rounded-md px-3 py-2 text-sm font-medium ${pathname === href
+        ? "bg-white/10 text-accent-primary"
+        : "text-text-secondary hover:bg-white/5 hover:text-text-primary"}`}>
+      {label}
+    </Link>
+  ));
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 h-16 glass border-b border-border-default backdrop-blur-md">
-      <div className="max-w-7xl mx-auto h-full px-4 sm:px-8 flex items-center justify-between">
-        {/* Logo */}
-        <Link href="/" className="flex items-center gap-3 shrink-0 interactive-base">
-          <div className="w-9 h-9 rounded-xl border border-accent-primary/30 flex items-center justify-center overflow-hidden bg-bg-secondary">
-            <LogoMark size={24} className="text-text-primary" />
-          </div>
-          <span className="font-bold text-lg text-text-primary tracking-wide hidden sm:block">
-            LifeCheck <span className="text-accent-primary">AI</span>
-          </span>
+    <nav aria-label="Main navigation" className="fixed inset-x-0 top-0 z-50 h-16 border-b border-border-default bg-bg-primary">
+      <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-8">
+        <Link href="/" className="flex items-center gap-2 rounded-md font-semibold text-text-primary">
+          <LogoMark size={26} className="shrink-0 text-accent-primary" />
+          <span>LifeCheck AI</span>
         </Link>
-
-        {/* Center Links */}
-        <div className="hidden md:flex items-center gap-2 lg:gap-6 flex-1 justify-center">
-          {mode === "marketing" ? (
-            marketingLinks.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                className="text-sm font-medium text-text-secondary hover:text-accent-primary interactive-base px-3 py-2"
-              >
-                {link.label}
-              </Link>
-            ))
-          ) : (
-            appLinks.map((link) => {
-              const isActive = pathname === link.href || pathname.startsWith(link.href + "/");
-              const Icon = link.Icon;
-              return (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-lg interactive-base text-sm font-medium ${
-                    isActive
-                      ? "bg-white/10 text-accent-primary border-b-2 border-accent-primary"
-                      : "text-text-secondary hover:bg-white/5 hover:text-text-primary"
-                  }`}
-                >
-                  <Icon size={16} />
-                  <span className="hidden lg:block">{link.label}</span>
-                </Link>
-              );
-            })
-          )}
-        </div>
-
-        {/* Right CTA placeholder to maintain layout balance if needed, or remove completely */}
-        <div className="flex items-center gap-4 shrink-0">
-        </div>
+        <div className="hidden items-center gap-1 sm:flex">{navLinks(false)}</div>
+        <details ref={menu} className="relative sm:hidden" onKeyDown={(event) => {
+          if (event.key !== "Escape" || !menu.current?.open) return;
+          menu.current.open = false;
+          summary.current?.focus();
+        }}>
+          <summary ref={summary} className="flex cursor-pointer items-center gap-2 rounded-lg border border-border-default px-3 py-2 text-sm">
+            <Menu size={17} aria-hidden="true" /> Menu
+          </summary>
+          <div className="absolute right-0 top-full mt-2 flex min-w-40 flex-col gap-1 rounded-lg border border-border-default bg-bg-secondary p-2 shadow-lg">
+            {navLinks(true)}
+          </div>
+        </details>
       </div>
     </nav>
   );

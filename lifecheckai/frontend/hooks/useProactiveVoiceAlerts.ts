@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useVoiceSettings } from "@/app/context/VoiceContext";
-import { speakText } from "@/lib/elevenlabs";
+import { speakText } from "@/lib/voice";
 
 /**
  * Hook for managing proactive voice alerts

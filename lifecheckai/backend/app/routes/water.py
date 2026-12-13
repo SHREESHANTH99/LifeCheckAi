@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
+from starlette.concurrency import run_in_threadpool
 
+from ..models.domestic_water import DomesticWaterImpactResponse
 from ..services import ml_service
+from ..services.domestic_water_service import DomesticWaterUnavailable, get_domestic_impact
 from ..services.gemini_service import analyze_water_quality
+from ..services.maps_service import resolve_location
 from ..services.water_service import (
     get_dataset_years,
     get_state_catalog,
@@ -12,6 +16,28 @@ from ..services.water_service import (
 )
 
 router = APIRouter(prefix="/api/water", tags=["water"])
+
+
+@router.get("/domestic-impact", response_model=DomesticWaterImpactResponse)
+async def domestic_impact(
+    lat: float | None = Query(None, ge=6, le=38),
+    lon: float | None = Query(None, ge=68, le=98),
+    city: str | None = Query(None, min_length=1, max_length=120),
+) -> DomesticWaterImpactResponse:
+    place = None
+    if city is not None:
+        if lat is not None or lon is not None:
+            raise HTTPException(422, "Provide either a city or a latitude and longitude.")
+        place = await resolve_location(city)
+        if place is None:
+            raise HTTPException(404, "No matching place in India.")
+        lat, lon, city = place["lat"], place["lon"], place["city"]
+    if lat is None or lon is None:
+        raise HTTPException(422, "Provide both latitude and longitude or a city.")
+    try:
+        return await run_in_threadpool(get_domestic_impact, lat, lon, city, place)
+    except DomesticWaterUnavailable as error:
+        raise HTTPException(503, str(error)) from error
 
 
 @router.get("/states")
@@ -45,13 +71,13 @@ def get_stations(
 
 
 @router.get("/predict")
-async def predict_water_quality(
+def predict_water_quality(
     state: str = Query(..., description="Indian state to predict water quality for"),
     station_id: str | None = Query(None, description="Optional monitoring location identifier"),
     location: str | None = Query(None, description="Optional free-text monitoring location name"),
 ):
     result = ml_service.predict_for_state(state, location=location, station_id=station_id)
-    if not result:
+    if not result or (station_id and result.get("scope") == "state"):
         raise HTTPException(
             status_code=404,
             detail=f"No water quality data was found for '{state}'.",
@@ -60,13 +86,13 @@ async def predict_water_quality(
 
 
 @router.get("/trends")
-async def get_water_trends(
+def get_water_trends(
     state: str = Query(..., description="Indian state to get historical water trends for"),
     station_id: str | None = Query(None, description="Optional monitoring location identifier"),
     location: str | None = Query(None, description="Optional free-text monitoring location name"),
 ):
     result = ml_service.get_trends(state, location=location, station_id=station_id)
-    if not result:
+    if not result or (station_id and result.get("scope") == "state"):
         raise HTTPException(
             status_code=404,
             detail=f"No trends data was found for '{state}'.",

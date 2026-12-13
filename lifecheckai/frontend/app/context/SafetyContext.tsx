@@ -12,6 +12,7 @@ import type { SafetyData, Message } from "@/types";
 
 interface SafetyState {
   city: string;
+  deviceMode: boolean;
   coordinates: { lat: number; lon: number } | null;
   safetyData: SafetyData | null;
   chatHistory: Message[];
@@ -22,7 +23,8 @@ interface SafetyState {
 
 type SafetyAction =
   | { type: "SET_CITY"; payload: string }
-  | { type: "SET_DATA"; payload: SafetyData }
+  | { type: "SET_DATA"; payload: SafetyData; forCity: string }
+  | { type: "SET_DEVICE_DATA"; payload: SafetyData }
   | { type: "ADD_MESSAGE"; payload: Message }
   | { type: "SET_MESSAGES"; payload: Message[] }
   | { type: "SET_LOADING"; payload: boolean }
@@ -31,6 +33,7 @@ type SafetyAction =
 
 const initialState: SafetyState = {
   city: "",
+  deviceMode: false,
   coordinates: null,
   safetyData: null,
   chatHistory: [],
@@ -42,13 +45,20 @@ const initialState: SafetyState = {
 function safetyReducer(state: SafetyState, action: SafetyAction): SafetyState {
   switch (action.type) {
     case "SET_CITY":
-      return { ...state, city: action.payload };
+      if (state.city === action.payload && !state.deviceMode) return state;
+      return { ...state, city: action.payload, deviceMode: false, safetyData: null,
+        coordinates: null, lastUpdated: null, error: null };
     case "SET_DATA":
+      if (state.city !== action.forCity || state.deviceMode) return state;
+      return { ...state, safetyData: action.payload, coordinates: action.payload.coordinates,
+        lastUpdated: new Date(), loading: false, error: null };
+    case "SET_DEVICE_DATA":
       return {
         ...state,
         safetyData: action.payload,
         coordinates: action.payload.coordinates,
         city: action.payload.city,
+        deviceMode: true,
         lastUpdated: new Date(),
         loading: false,
         error: null,

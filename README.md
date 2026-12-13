@@ -1,375 +1,121 @@
-# LifeCheck AI
+﻿# LifeCheck AI
 
-> Real-time environmental safety intelligence for Indian cities.
+LifeCheck AI is an environmental risk dashboard for Indian cities. Its domestic borewell engine estimates regional groundwater conditions for drinking, bathing, laundry, and appliances. The other views cover outdoor conditions, air quality, maps, alerts, and a grounded chat assistant.
 
-LifeCheck AI combines air quality, weather, pollen, UV, and water-quality
-signals into one practical safety view. It is designed to answer a simple
-question: **is it safe for me to go outside or use water in this location
-right now?**
+**Stack** Next.js 16, FastAPI, LightGBM, Parquet, and optional Redis.
 
-The project contains a Next.js web application, a FastAPI API, a
-scikit-learn water-quality model, and an optional SpaceTimeDB module for
-shared city snapshots and real-time features.
+## Water architecture
 
-## Contents
+1. **Offline feature store.** The CGWB pipeline cleaned 108,511 historical samples into an index of 20,127 borewells across 31 states and union territories. NAQUIM aquifer polygons matched 20,114 stations in EPSG:7755, approximately 99.935%, including the 5 km edge fallback. All 20,127 stations matched 2021–2025 groundwater-level context through a nearby well or district fallback. Depletion slopes were available for 16,914 stations. The engine keeps 1,499 CPCB 2024 river stations in a separate lookup. [Feature-store builder](lifecheckai/backend/scripts/build_pan_india_water_store.py)
+2. **Layer 1 · Forecasting.** Seven LightGBM targets use prior-year station history, as-of groundwater-level features, and training-only neighbor estimates. Temporal validation trains through 2021 and holds out 2022–2025. Five district-disjoint folds measure transfer to unseen localities. IMD rainfall appears separately as seasonal recharge context. The API serves empirical p10–p90 intervals for eligible forecasts and SHAP drivers for hardness and TDS. Alkalinity uses persistence because its holdout MAE was worse than the persistence baseline. Iron beat temporal persistence but had negative spatial R², so its ML forecast requires measured iron history within 15 km. [Trainer](lifecheckai/backend/scripts/train_domestic_water_models.py)
+3. **Layer 2 · Deterministic assessment.** BIS IS 10500:2012 (Amendments 1–4) and household-impact rules evaluate current estimates and the one-year outlook. The API lists missing tests in `untested_critical_params`, including nitrate, fluoride, and E. coli or total coliform. The results describe regional monitoring. Household drinking-water decisions require a sample from the household supply.
 
-- [What it does](#what-it-does)
-- [Architecture](#architecture)
-- [Repository layout](#repository-layout)
-- [Technology](#technology)
-- [Requirements](#requirements)
-- [Run locally](#run-locally)
-- [Environment variables](#environment-variables)
-- [API overview](#api-overview)
-- [Water-quality model](#water-quality-model)
-- [Deployment](#deployment)
-- [Validation](#validation)
-- [Limitations](#limitations)
-- [Contributing](#contributing)
+### Exact domestic model scores
 
-## What it does
+MAE and RMSE are in each parameter’s original units. Spatial metrics pool the district validation predictions. [Model metrics](lifecheckai/backend/models/domestic_water_metrics.json)
 
-### Environmental safety
+| Parameter | Temporal holdout MAE | Persistence MAE | Spatial CV MAE | Spatial CV RMSE | Spatial CV R² |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| hardness | 135.57096540458858 | 186.813720703125 | 144.5112561929652 | 279.42223518019256 | 0.1203118051870663 |
+| tds | 520.8119554485229 | 601.4346313476562 | 540.2810716931712 | 1206.1997308373666 | 0.028424065677077892 |
+| chloride | 118.22879389919778 | 152.96621704101562 | 123.60501559902355 | 376.4493398591988 | 0.09161629511767577 |
+| ph | 0.30787731458051315 | 0.4020180404186249 | 0.32492402348957233 | 0.45568395068512185 | 0.023607114453033984 |
+| iron | 0.20930751503662917 | 0.22570347785949707 | 0.2292633280140166 | 1.2791598746431767 | -0.018947710889305247 |
+| sulphate | 64.4663002335064 | 94.769287109375 | 64.78944961394406 | 265.6659576994931 | 0.06331464354472971 |
+| alkalinity | 165.53376381649292 | 108.01600646972656 | 123.28320687234458 | 187.6348779490999 | -0.1774715006879095 |
 
-- Fetches air-quality data and pollutant details from the Google Air Quality
-  API.
-- Fetches temperature, humidity, UV, wind, and weather conditions from
-  Open-Meteo.
-- Uses Google geocoding for Indian-city lookup, coordinate resolution, and
-  location suggestions.
-- Adds pollen information when the Google Pollen API has coverage.
-- Applies shared safety rules to produce `safe`, `caution`, or `unsafe`
-  guidance and a composite score.
-- Returns partial-data and synchronization status explicitly instead of
-  silently presenting a nominal score.
+## Serving footprint
 
-### Water quality
+Render’s Free and Starter web plans provide 512 MB RAM. LifeCheck runs one API worker on Python 3.12 with startup training disabled. The Windows Python 3.12.10 release probe exercised FastAPI startup, the legacy nearby-water route, and domestic forecasts for Delhi, Bengaluru, and Jaipur. It measured **285.367 MiB working set** after warm requests and **291.656 MiB peak** (305,823,744 bytes), against a local acceptance ceiling of 420 MiB. The probe used keyless settings and disabled the scheduler. [Render compute plans](https://render.com/docs/compute-plans)
 
-- Reads the included CPCB water-quality CSV datasets from 2016–2022 and
-  2024.
-- Selects monitoring stations by state, station, location, or coordinates.
-- Predicts water-quality classes with the bundled Random Forest pipeline.
-- Reports confidence, parameter status, recommendations, trends, nearby
-  insights, and model metrics.
-- Provides optional AI analysis of water-quality results.
+A separate local TestClient run measured **25.68–29.53 ms** warm median domestic-response latency across four cities. Hosted latency and memory depend on the worker environment and traffic.
 
-### AI assistant
+| Domestic serving artifact | Size |
+| --- | ---: |
+| `borewell_latest_index.parquet` | 1.656056 MB |
+| `cpcb_river_latest.parquet` | 0.107246 MB |
+| `domestic_water_suite.joblib` | 3.739219 MB |
+| `domestic_water_metrics.json` | 0.026176 MB |
 
-- Answers questions about air, weather, water, pollen, and environmental
-  safety.
-- Extracts intent and location from natural-language questions.
-- Applies safety guardrails and critical-condition overrides before using an
-  LLM.
-- Supports normal JSON responses and Server-Sent Events (SSE) streaming.
-- Uses the configured provider chain: Gemini, then OpenAI-compatible Groq
-  and DeepSeek fallbacks when configured.
+## Keyless local setup
 
-### Maps, alerts, and real-time activity
+Use Python 3.12 and Node.js 22. Start both processes from terminals with provider and Redis credentials unset. Open [the water dashboard](http://127.0.0.1:3100/water) and [FastAPI’s API docs](http://127.0.0.1:8101/docs).
 
-- Risk-map view with Google Maps and safety markers.
-- Live cached city snapshots and historical safety records.
-- In-memory presence, activity, crowd reports, and report upvotes.
-- Shared alerts backed by SpaceTimeDB when the optional module is configured.
-- Optional browser voice briefings through ElevenLabs.
+### PowerShell
 
-## Architecture
+From the repository root, install and start the API.
 
-```text
-┌──────────────────────────────┐
-│ Next.js 16 + React 19        │
-│ Landing · Dashboard · Water  │
-│ Map · Chat · Alerts          │
-└───────────────┬──────────────┘
-                │ REST / SSE
-┌───────────────▼──────────────┐
-│ FastAPI application          │
-│ safety · chat · water        │
-│ alerts · history · realtime  │
-└───────┬──────────┬───────────┘
-        │          │
-        │          ├── Google Air Quality, Geocoding, Pollen
-        │          ├── Open-Meteo weather
-        │          └── CPCB CSV datasets + scikit-learn model
-        │
-        └── SpaceTimeDB REST API (optional)
-            Rust/WebAssembly module in lifecheck-sbt/server
+```powershell
+py -3.12 -m venv lifecheckai/backend/venv
+.\lifecheckai\backend\venv\Scripts\python.exe -m pip install -r lifecheckai/backend/requirements.txt pytest
+$env:PYTHON_DOTENV_DISABLED = '1'
+$env:AUTO_TRAIN_ON_STARTUP = 'false'
+$env:ENABLE_SCHEDULER = 'false'
+$env:ALLOWED_ORIGINS = 'http://127.0.0.1:3100'
+.\lifecheckai\backend\venv\Scripts\python.exe -m uvicorn lifecheckai.backend.app.main:app --host 127.0.0.1 --port 8101
 ```
 
-The backend keeps a small runtime cache for fast reads. When
-`SPACETIMEDB_HOST` is configured, city snapshots and shared alerts are
-persisted through SpaceTimeDB. Without it, the backend still serves the
-weather, air-quality, pollen, chat, and water features, while persistence
-and shared real-time synchronization are unavailable.
+In a second terminal, build and serve the frontend.
 
-## Repository layout
-
-```text
-LifeCheckAi/
-├── README.md
-├── render.yaml                         # Render backend deployment
-├── lifecheckai/
-│   ├── backend/
-│   │   ├── app/
-│   │   │   ├── main.py                 # FastAPI application
-│   │   │   ├── config.py               # Environment configuration
-│   │   │   ├── models/                 # Pydantic response/request models
-│   │   │   ├── routes/                 # API route modules
-│   │   │   ├── services/               # External APIs, DB, ML, scheduler
-│   │   │   └── utils/                  # Rules, parsing, prompts, guards
-│   │   ├── data/                       # CPCB water-quality CSV files
-│   │   ├── model/                      # Serialized water model artifacts
-│   │   ├── models/                     # Additional serialized model
-│   │   ├── requirements.txt
-│   │   └── train_pipeline.py
-│   ├── frontend/
-│   │   ├── app/                        # Next.js routes/pages
-│   │   ├── components/                 # Reusable feature and UI components
-│   │   ├── hooks/                      # Client hooks and data queries
-│   │   ├── lib/                        # API, voice, realtime utilities
-│   │   ├── public/
-│   │   └── package.json
-│   └── screenshots/
-└── lifecheck-sbt/
-    └── server/                         # Rust SpaceTimeDB module
-        ├── src/lib.rs
-        └── Cargo.toml
+```powershell
+Set-Location lifecheckai/frontend
+$env:NEXT_PUBLIC_API_BASE_URL = 'http://127.0.0.1:8101'
+$env:NEXT_PUBLIC_LIFECHECK_KEYLESS = '1'
+npm ci
+npm run build
+npm run start -- --hostname 127.0.0.1 --port 3100
 ```
 
-## Technology
-
-| Area | Technologies |
-| --- | --- |
-| Frontend | Next.js 16.2, React 19.2, TypeScript, Tailwind CSS |
-| UI and state | Framer Motion, Radix UI, Zustand, Lucide React |
-| Charts | Recharts, Chart.js, react-chartjs-2 |
-| API | FastAPI, Pydantic 2, Uvicorn, Gunicorn |
-| Data and ML | pandas, NumPy, scikit-learn, joblib |
-| External data | Google APIs, Open-Meteo, CPCB datasets |
-| AI | Gemini, Groq-compatible API, DeepSeek-compatible API |
-| Persistence/realtime | SpaceTimeDB 2.1, Rust 2021, WebAssembly |
-
-## Requirements
-
-- Node.js 20 or newer.
-- Python 3.11 or newer. Render is configured for Python 3.11.9.
-- Rust and Cargo only when building the SpaceTimeDB module.
-- API keys for the integrations you want to enable.
-- A Google Maps browser key for the map page.
-
-## Run locally
-
-The Python package imports use the repository root as the module root. Start
-the backend from `LifeCheckAi/`, not from inside `lifecheckai/backend/`.
-
-### 1. Configure the backend
+### Bash
 
 ```bash
-cd lifecheckai/backend
-python -m venv .venv
-
-# Windows PowerShell
-.venv\Scripts\Activate.ps1
-
-# macOS/Linux
-# source .venv/bin/activate
-
-pip install -r requirements.txt
+python3.12 -m venv lifecheckai/backend/venv
+./lifecheckai/backend/venv/bin/python -m pip install -r lifecheckai/backend/requirements.txt pytest
+export PYTHON_DOTENV_DISABLED=1 AUTO_TRAIN_ON_STARTUP=false ENABLE_SCHEDULER=false
+export ALLOWED_ORIGINS=http://127.0.0.1:3100
+./lifecheckai/backend/venv/bin/python -m uvicorn lifecheckai.backend.app.main:app --host 127.0.0.1 --port 8101
 ```
-
-Create `lifecheckai/backend/.env` using the variables in the table below.
-
-### 2. Start the backend
-
-From the repository root:
-
-```bash
-uvicorn lifecheckai.backend.app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-The API is available at `http://localhost:8000`. Interactive OpenAPI docs
-are available at `http://localhost:8000/docs`, and the health endpoint is
-`http://localhost:8000/health`.
-
-### 3. Start the frontend
-
-In a second terminal:
 
 ```bash
 cd lifecheckai/frontend
-npm install
-npm run dev
+export NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8101 NEXT_PUBLIC_LIFECHECK_KEYLESS=1
+npm ci
+npm run build
+npm run start -- --hostname 127.0.0.1 --port 3100
 ```
 
-Open `http://localhost:3000`.
+### Verification
 
-The frontend defaults to `http://127.0.0.1:8000` for API requests. Set
-`NEXT_PUBLIC_API_BASE_URL` when the backend runs elsewhere.
+Use `curl.exe` in PowerShell or `curl` in Bash to check these paths:
 
-### 4. Optional SpaceTimeDB module
+| Path | Expected keyless status |
+| --- | ---: |
+| `/health` | 200 |
+| `/api/water/domestic-impact?lat=28.6139&lon=77.2090` | 200 |
+| `/api/water/domestic-impact?lat=51.5074&lon=-0.1278` | 422 |
+| `/api/water/domestic-impact?city=XyzNotARealCity999` | 503 |
+| `/api/check-safety?city=XyzNotARealCity999` | 503 |
 
-Build the Rust module when SpaceTimeDB persistence or shared alerts are
-needed:
-
-```bash
-cd lifecheck-sbt/server
-cargo build --release
-```
-
-Publish it with the SpaceTimeDB CLI for your deployment:
-
-```bash
-spacetimedb publish --server <server-url> lifecheck
-```
-
-Set the resulting host and database name in the backend environment.
-
-## Environment variables
-
-### Backend: `lifecheckai/backend/.env`
-
-| Variable | Required | Default | Purpose |
-| --- | --- | --- | --- |
-| `GOOGLE_API_KEY` | Recommended | — | Google Air Quality, Geocoding, and Pollen APIs |
-| `GEMINI_API_KEY` | Recommended | Falls back to `GOOGLE_API_KEY` | Gemini chat provider |
-| `GEMINI_MODEL` | No | `gemini-1.5-flash` | Gemini model name |
-| `GROQ_API_KEY` | No | — | Groq/OpenAI-compatible chat fallback |
-| `GROQ_MODEL` | No | `llama-3.1-8b-instant` | Groq model name |
-| `DEEPSEEK_API_KEY` | No | — | DeepSeek chat fallback |
-| `DEEPSEEK_MODEL` | No | `deepseek-chat` | DeepSeek model name |
-| `SPACETIMEDB_HOST` | No | — | SpaceTimeDB base host |
-| `SPACETIMEDB_DB_NAME` | No | `lifecheck` | SpaceTimeDB database/module name |
-| `ENABLE_SCHEDULER` | No | `true` | Enable background city refresh |
-| `SCHEDULER_INTERVAL_SECONDS` | No | `300` | Scheduler refresh interval |
-| `SCHEDULER_CITIES` | No | `Delhi,Mumbai,Bangalore,Chennai` | Comma-separated warm-cache cities |
-| `ALLOWED_ORIGINS` | No | localhost and production app | Comma-separated CORS origins |
-| `GEOCODING_COUNTRY` | No | `IN` | Geocoding country restriction |
-| `GEOCODING_REGION` | No | `in` | Geocoding region bias |
-
-At least one Google/Gemini key is needed for the corresponding live and AI
-features. The water model uses the checked-in data and artifacts locally.
-
-### Frontend: `lifecheckai/frontend/.env.local`
-
-```env
-NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000
-NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
-NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your_browser_maps_key
-NEXT_PUBLIC_SPACETIMEDB_HOST=your_spacetimedb_host
-NEXT_PUBLIC_SPACETIMEDB_DB_NAME=lifecheck
-NEXT_PUBLIC_ELEVENLABS_API_KEY=your_elevenlabs_key
-NEXT_PUBLIC_ELEVENLABS_VOICE_ID=your_voice_id
-```
-
-`NEXT_PUBLIC_API_URL` is supported by some existing client utilities;
-`NEXT_PUBLIC_API_BASE_URL` is the preferred setting. Maps and voice features
-are optional.
-
-## API overview
-
-All routes are GET unless stated otherwise. Use `/docs` for complete
-parameters and response schemas.
-
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| GET | `/health` | Backend health and scheduler status |
-| GET | `/api/check-safety?city=Delhi` | City safety snapshot |
-| GET | `/api/check-safety-by-coordinates?lat=...&lon=...` | Coordinate safety snapshot |
-| GET | `/api/cities/live` | Cached city snapshots |
-| GET | `/api/location-suggestions?q=del` | Location autocomplete |
-| GET | `/ask?query=...` or `/api/ask?query=...` | Structured AI answer |
-| GET | `/ask/stream?query=...` or `/api/ask/stream?query=...` | SSE chat response |
-| GET | `/api/safety-rules` | Active frontend/backend safety thresholds |
-| GET | `/api/water/states` | Available water-quality states |
-| GET | `/api/water/stations?state=...` | Stations for a state |
-| GET | `/api/water/predict?...` | Water-quality prediction |
-| GET | `/api/water/trends?...` | Station/year trend data |
-| GET | `/api/water/nearby?lat=...&lon=...` | Nearby water insights |
-| GET | `/api/water/model-metrics` | Model metadata and metrics |
-| GET | `/api/water/analyze?...` | Detailed water analysis |
-| GET | `/alerts/live` | Current alert feed |
-| GET | `/history` | Historical safety snapshots |
-| POST | `/realtime/presence` | Register client presence |
-| GET | `/realtime/presence` | List active presence |
-| POST | `/realtime/crowd-report` | Submit a community report |
-| GET | `/realtime/crowd-reports` | List/filter community reports |
-| PUT | `/realtime/crowd-report/{report_id}/upvote` | Upvote a report |
-| GET | `/realtime/activity` | Recent activity events |
-| GET | `/realtime/snapshot` | Latest snapshots for all cities |
-
-## Water-quality model
-
-The backend loads the serialized artifacts in `lifecheckai/backend/model/`
-and can train or refresh them from the CSV files in
-`lifecheckai/backend/data/`. The feature pipeline covers water measurements
-such as pH, BOD, TDS, nitrates, fluoride, arsenic, and fecal/total
-coliforms, subject to the available columns in each dataset.
-
-The model is an advisory signal, not a substitute for laboratory testing or
-an official public-health notice. Station coverage and confidence vary by
-location.
-
-## Deployment
-
-### Frontend
-
-Deploy `lifecheckai/frontend` to Vercel or another Next.js-compatible host.
-Configure the frontend environment variables in the hosting provider and
-set `NEXT_PUBLIC_API_BASE_URL` to the deployed backend URL.
-
-### Backend
-
-The included `render.yaml` deploys the backend to Render with:
-
-- Python 3.11.9.
-- `pip install -r lifecheckai/backend/requirements.txt`.
-- Gunicorn with Uvicorn workers.
-- `lifecheckai.backend.app.main:app`.
-- `/health` as the health check.
-
-The scheduler uses a file lock and is intended for a single backend worker.
-For multiple workers or multiple hosts, disable it with
-`ENABLE_SCHEDULER=false` and run refresh work separately.
-
-## Validation
-
-Frontend checks:
-
-```bash
-cd lifecheckai/frontend
+```powershell
+# Repository root
+curl.exe -i 'http://127.0.0.1:8101/api/water/domestic-impact?lat=28.6139&lon=77.2090'
+.\lifecheckai\backend\venv\Scripts\pytest.exe lifecheckai/backend/tests -v
+Set-Location lifecheckai/frontend
+npx tsc --noEmit
+npm test
 npm run lint
 npm run build
 ```
 
-Backend smoke test:
-
 ```bash
-uvicorn lifecheckai.backend.app.main:app --host 127.0.0.1 --port 8000
+# Repository root
+curl -i 'http://127.0.0.1:8101/api/water/domestic-impact?lat=28.6139&lon=77.2090'
+./lifecheckai/backend/venv/bin/pytest lifecheckai/backend/tests -v
+cd lifecheckai/frontend
+npx tsc --noEmit
+npm test
+npm run lint
+npm run build
 ```
 
-Then open `http://127.0.0.1:8000/health` or `http://127.0.0.1:8000/docs`.
-
-## Limitations
-
-- Google Pollen coverage is limited for Indian locations.
-- Water predictions are dependent on monitoring-station coverage and
-  historical data quality.
-- AQI forecasting is a lightweight trend estimate, not a meteorological
-  forecast.
-- Presence and crowd reports are in-memory and expire; they are not tied to
-  authenticated user accounts.
-- The scheduler is not safe to run redundantly across multiple processes.
-- API availability and rate limits of external providers affect live data.
-
-## Contributing
-
-1. Create a focused branch from the current default branch.
-2. Keep changes scoped to one feature or fix.
-3. Run `npm run lint` and `npm run build` for frontend changes.
-4. Start the FastAPI app and check `/health` for backend changes.
-5. Update this README when setup, routes, configuration, or deployment
-   behavior changes.
-
-## License
-
-No license file is currently included in the repository. Add a license
-before distributing the project outside its intended development context.
+[CI](.github/workflows/ci.yml) runs pytest on Python 3.12 and the TypeScript, Vitest, ESLint, and production build checks on Node.js 22. A checkout contains the serving assets. Raw data and the full training panel stay local. Optional provider variables are listed in the [backend example](lifecheckai/backend/.env.example) and [frontend example](lifecheckai/frontend/.env.example).

@@ -24,7 +24,7 @@ async def scheduler() -> None:
         while True:
             for city in SCHEDULER_CITIES:
                 try:
-                    await asyncio.to_thread(get_city_safety_snapshot, city, True)
+                    await asyncio.to_thread(get_city_safety_snapshot, city, True, refresh=True)
                 except Exception as exc:
                     print(f"[SCHEDULER ERROR] {city}: {exc}")
 

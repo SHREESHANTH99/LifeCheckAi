@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
-import { AudioAnalyzerState } from "@/lib/elevenlabs-voice";
+import { useEffect, useRef } from "react";
+import { AudioAnalyzerState } from "@/lib/voice";
 
 interface VoiceWaveformProps {
   analyticsData?: AudioAnalyzerState;
@@ -16,7 +16,6 @@ export const VoiceWaveform: React.FC<VoiceWaveformProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frequencyRef = useRef<Uint8Array>(new Uint8Array(0));
-  const passiveSeed = useMemo(() => Date.now() % 997, []);
 
   useEffect(() => {
     if (analyticsData?.frequency) {
@@ -54,7 +53,7 @@ export const VoiceWaveform: React.FC<VoiceWaveformProps> = ({
       ctx.lineJoin = "round";
       ctx.beginPath();
       for (let index = 0; index < bars; index += 1) {
-        const phase = (Date.now() / 180 + passiveSeed * 0.01 + index * 0.45) % (Math.PI * 2);
+        const phase = (Date.now() / 180 + index * 0.45) % (Math.PI * 2);
         const value = 0.35 + Math.abs(Math.sin(phase)) * 0.65;
         const y = (1 - value) * canvas.height;
         const x = index * sliceWidth;

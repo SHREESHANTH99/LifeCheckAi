@@ -1,0 +1,6 @@
+.git
+.env
+.env.*
+.next
+node_modules
+coverage

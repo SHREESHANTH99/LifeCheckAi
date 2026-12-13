@@ -1,73 +1,63 @@
-import requests
-from lifecheckai.backend.app.config import GOOGLE_API_KEY
+import asyncio
 
-AIR_QUALITY_URL = "https://airquality.googleapis.com/v1/currentConditions:lookup"
+from ..config import OPENAQ_API_KEY
+from ..utils.ttl_cache import TTLCache
+from .open_meteo_service import get_open_meteo_air, get_open_meteo_air_batch
+from .openaq_service import get_openaq_air
+
+CAMS_PROVENANCE = (
+    "Nearest ground station unavailable; using Open-Meteo CAMS regional model estimate for this location"
+)
+_air_cache = TTLCache(256, 300)
+
+
+def _modeled_air(lat: float, lon: float) -> dict | None:
+    estimate = get_open_meteo_air(lat, lon)
+    return {**estimate, "provenance": CAMS_PROVENANCE} if estimate is not None else None
+
+
+def _cache_reading(key: tuple[float, float], result: dict | None) -> dict | None:
+    if result and result.get("aqi") is not None:
+        _air_cache.put(key, result)
+    return result
+
 
 def get_air_quality(lat: float, lon: float) -> dict | None:
-    """
-    Fetches real-time air quality using Google Air Quality API.
-    Returns AQI, category, dominant pollutant, and per-pollutant data.
-    """
-    payload = {
-        "location": {
-            "latitude": lat,
-            "longitude": lon
-        },
-        "universalAqi": True
-    }
+    key = (lat, lon)
+    if (cached := _air_cache.get(key)) is not None:
+        return cached
+    observed = get_openaq_air(lat, lon)
+    if observed is not None:
+        return _cache_reading(key, observed)
+    return _cache_reading(key, _modeled_air(lat, lon))
 
-    headers = {
-        "Content-Type": "application/json"
-    }
 
-    params = {
-        "key": GOOGLE_API_KEY
-    }
+async def get_map_air_quality(points: list[tuple[float, float]]) -> list[dict | BaseException | None]:
+    cached = {point: _air_cache.get(point) for point in points}
+    missing = [point for point in points if cached[point] is None]
+    if not missing:
+        return [cached[point] for point in points]
+    model = asyncio.create_task(asyncio.to_thread(get_open_meteo_air_batch, missing))
+
+    async def reading(point: tuple[float, float]) -> dict | None:
+        if cached[point] is not None:
+            return cached[point]
+        if OPENAQ_API_KEY:
+            try:
+                observed = await asyncio.wait_for(asyncio.to_thread(get_openaq_air, *point), timeout=2.0)
+            except TimeoutError:
+                observed = None
+            if observed is not None:
+                return _cache_reading(point, observed)
+        estimates = await asyncio.shield(model)
+        if point in estimates:
+            return _cache_reading(point, {**estimates[point], "provenance": CAMS_PROVENANCE})
+        return _cache_reading(point, await asyncio.to_thread(_modeled_air, *point))
 
     try:
-        res = requests.post(
-            AIR_QUALITY_URL,
-            json=payload,
-            headers=headers,
-            params=params,
-            timeout=6
-        )
-        res.raise_for_status()
-        data = res.json()
-
-        # Parse universal AQI index
-        indexes = data.get("indexes", [])
-        universal = next(
-            (i for i in indexes if i.get("code") == "uaqi"), {}
-        )
-
-        aqi = universal.get("aqi")
-        category = universal.get("category", "Unknown")
-        dominant = universal.get("dominantPollutant", "Unknown")
-
-        # Parse individual pollutants when provided by API
-        pollutants_raw = data.get("pollutants", [])
-        pollutants = {}
-
-        for p in pollutants_raw:
-            code = p.get("code", "")
-            concentration = p.get("concentration", {})
-            pollutants[code] = {
-                "value": concentration.get("value"),
-                "units": concentration.get("units")
-            }
-
-        return {
-            "aqi": aqi,
-            "category": category,
-            "dominant_pollutant": dominant,
-            "pollutants": pollutants
-        }
-
-    except requests.exceptions.Timeout:
-        print("[AIR QUALITY ERROR] Timeout")
-        return None
-
-    except Exception as e:
-        print(f"[AIR QUALITY ERROR] {e}")
-        return None
+        return await asyncio.gather(*(asyncio.wait_for(reading(point), timeout=3.5) for point in points),
+                                    return_exceptions=True)
+    finally:
+        if not model.done():
+            model.cancel()
+        await asyncio.gather(model, return_exceptions=True)

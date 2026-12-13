@@ -1,6 +1,6 @@
 import React from 'react';
 
-interface SkeletonBaseProps extends React.HTMLAttributes<HTMLDivElement> {}
+type SkeletonBaseProps = React.HTMLAttributes<HTMLDivElement>;
 
 export function SkeletonBase({ className = '', ...props }: SkeletonBaseProps) {
   return (

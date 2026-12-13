@@ -1,230 +1,96 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Mic, Send } from 'lucide-react';
+"use client";
 
-type SpeechRecognitionLike = {
+import { useEffect, useRef, useState } from "react";
+
+type Recognition = {
   lang: string;
-  continuous?: boolean;
-  interimResults: boolean;
-  maxAlternatives?: number;
+  start(): void;
+  abort(): void;
   onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: ((event?: unknown) => void) | null;
+  onerror: (() => void) | null;
   onend: (() => void) | null;
-  start: () => void;
-  stop?: () => void;
 };
 
-interface ChatInputProps {
-  value: string;
-  onChange: (v: string) => void;
-  onSend: (message: string) => void;
-  onVoiceInput?: (transcript: string) => void;
-  isStreaming?: boolean;
-  attachedCity?: string;
-  onClearCity?: () => void;
-  autoStartVoiceTick?: number;
-  voiceAssistantEnabled?: boolean;
-  onVoiceAssistantToggle?: () => void;
-}
+type SpeechWindow = {
+  SpeechRecognition?: new () => Recognition;
+  webkitSpeechRecognition?: new () => Recognition;
+};
 
-export const ChatInput: React.FC<ChatInputProps> = ({
-  value,
-  onChange,
-  onSend,
-  onVoiceInput,
-  isStreaming,
-  attachedCity = '',
-  onClearCity,
-  autoStartVoiceTick = 0,
-  voiceAssistantEnabled = false,
-  onVoiceAssistantToggle,
-}) => {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [inputHistory, setInputHistory] = useState<string[]>([]);
-  const [historyIdx, setHistoryIdx] = useState(-1);
-  const [isListening, setIsListening] = useState(false);
+export function ChatInput({ value, onChange, onSend, isStreaming }: {
+  value: string; onChange: (text: string) => void; onSend: (text: string) => void; isStreaming?: boolean;
+}) {
+  const recognition = useRef<Recognition | null>(null);
+  const [listening, setListening] = useState(false);
+  const [status, setStatus] = useState("");
 
-  // Auto-resize textarea
-  useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 120) + 'px';
-    }
-  }, [value]);
+  useEffect(() => () => {
+    if (!recognition.current) return;
+    recognition.current.onend = recognition.current.onerror = recognition.current.onresult = null;
+    recognition.current.abort();
+  }, []);
 
-  const handleSend = () => {
-    if (value.trim() && !isStreaming) {
-      onSend(value);
-      setInputHistory((prev) => [value, ...prev].slice(0, 10));
-      setHistoryIdx(-1);
-    }
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // Send on Enter (not Shift+Enter)
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
-    }
-    // Escape clears input
-    else if (e.key === 'Escape') {
-      onChange('');
-      setHistoryIdx(-1);
-    }
-    // Arrow up/down for history
-    else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      const newIdx = Math.min(historyIdx + 1, inputHistory.length - 1);
-      setHistoryIdx(newIdx);
-      onChange(inputHistory[newIdx] || '');
-    } else if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      const newIdx = Math.max(historyIdx - 1, -1);
-      setHistoryIdx(newIdx);
-      onChange(newIdx === -1 ? '' : inputHistory[newIdx]);
-    }
-    // Tab accepts first tool suggestion
-    else if (e.key === 'Tab') {
-      e.preventDefault();
-      // Could implement autocomplete here
-    }
-  };
-
-  const startVoiceRecognition = () => {
-    if (!onVoiceInput) return;
-
-    const SpeechRecognitionCtor =
-      (window as typeof window & {
-        SpeechRecognition?: new () => SpeechRecognitionLike;
-        webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-      }).SpeechRecognition ||
-      (window as typeof window & {
-        SpeechRecognition?: new () => SpeechRecognitionLike;
-        webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-      }).webkitSpeechRecognition;
-
-    if (!SpeechRecognitionCtor) {
+  function toggleMic() {
+    setStatus("");
+    if (recognition.current) {
+      recognition.current.abort();
+      recognition.current = null;
+      setListening(false);
       return;
     }
-
-    const recognition = new SpeechRecognitionCtor() as SpeechRecognitionLike;
-    recognition.lang = 'en-US';
-    recognition.interimResults = false;
-    (recognition as { maxAlternatives?: number }).maxAlternatives = 1;
-
-    setIsListening(true);
-
-    recognition.onresult = (event) => {
-      const transcript = event.results[0]?.[0]?.transcript?.trim();
-      if (transcript) {
-        onVoiceInput(transcript);
-      }
-      setIsListening(false);
-    };
-
-    recognition.onerror = () => {
-      setIsListening(false);
-    };
-
-    recognition.onend = () => {
-      setIsListening(false);
-    };
-
-    recognition.start();
-  };
-
-  const handleVoiceClick = () => {
-    if (!voiceAssistantEnabled) {
-      onVoiceAssistantToggle?.();
+    const browser = window as unknown as SpeechWindow;
+    const Speech = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
+    if (!Speech) {
+      setStatus("Voice input is unavailable in this browser. You can still type.");
       return;
     }
-    startVoiceRecognition();
-  };
+    try {
+      const input = new Speech();
+      input.lang = "en-IN";
+      recognition.current = input;
+      input.onend = () => {
+        if (recognition.current === input) {
+          recognition.current = null;
+          setListening(false);
+        }
+      };
+      input.onresult = event => { if (recognition.current === input) onChange(event.results[0]?.[0]?.transcript ?? ""); };
+      input.onerror = () => {
+        if (recognition.current === input) {
+          recognition.current = null;
+          setListening(false);
+          setStatus("Microphone access was denied or unavailable. You can still type.");
+        }
+      };
+      input.start();
+      setListening(true);
+    } catch {
+      recognition.current = null;
+      setListening(false);
+      setStatus("Microphone access was unavailable. You can still type.");
+    }
+  }
 
-  useEffect(() => {
-    if (!autoStartVoiceTick || isStreaming || isListening) return;
-    startVoiceRecognition();
-  }, [autoStartVoiceTick, isStreaming, isListening]);
+  function send() {
+    if (value.trim() && !isStreaming) onSend(value.trim());
+  }
 
-  return (
-    <div className="space-y-3">
-
-
-      {/* Input container */}
-      <div className={`flex gap-3 rounded-3xl border p-3.5 transition-all backdrop-blur-md ${
-        voiceAssistantEnabled
-          ? 'border-accent-primary/25 bg-bg-card/90 shadow-[0_0_28px_rgba(255,255,255,0.08)] focus-within:border-accent-primary/60'
-          : 'border-white/15 bg-bg-card/65 focus-within:border-accent-primary/60'
-      }`}>
-        {/* Mic button */}
-        <button
-          type="button"
-          onClick={handleVoiceClick}
-          className={`flex-shrink-0 w-12 h-12 rounded-2xl transition-all flex items-center justify-center border ${
-            voiceAssistantEnabled
-              ? isListening
-                ? 'bg-red-500/15 text-red-200 border-red-400/30 shadow-[0_0_20px_rgba(239,68,68,0.18)]'
-                : 'bg-accent-primary/10 text-accent-primary border-accent-primary/25 hover:bg-accent-primary/15'
-              : 'bg-white/5 text-text-secondary border-white/10 hover:border-accent-primary/30 hover:text-accent-primary'
-          }`}
-          title={
-            voiceAssistantEnabled
-              ? (onVoiceInput ? 'Speak your question' : 'Voice input unavailable')
-              : 'Turn on voice assistant'
-          }
-        >
-          <div className="flex flex-col items-center gap-0.5 leading-none">
-            <Mic className={`w-4 h-4 ${isListening ? 'animate-pulse' : ''}`} />
-            <span className="text-[9px] font-semibold uppercase tracking-widest">
-              {voiceAssistantEnabled ? (isListening ? 'Listening' : 'Talk') : 'Voice'}
-            </span>
-          </div>
-        </button>
-
-        {/* Input area */}
-        <div className="flex-1 flex flex-col justify-center">
-          <textarea
-            ref={textareaRef}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={voiceAssistantEnabled ? "Ask your question or use the mic..." : "Ask about air quality, weather risk, water safety, or health guidance..."}
-            disabled={isStreaming}
-            className={`flex-1 bg-transparent outline-none resize-none max-h-[120px] text-sm min-h-[20px] leading-relaxed pr-1 ${
-              voiceAssistantEnabled ? 'text-slate-50 placeholder:text-slate-400' : 'text-white placeholder:text-slate-500'
-            }`}
-            rows={1}
-          />
-          {value.length > 200 && (
-            <div className="text-xs text-muted-foreground mt-1">{value.length} characters</div>
-          )}
-        </div>
-
-        {/* Send button */}
-        <div className="flex gap-2 items-end">
-          <button
-            type="button"
-            onClick={handleSend}
-            disabled={!value.trim() || isStreaming}
-            className={`flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
-              value.trim() && !isStreaming
-                ? 'bg-accent-primary hover:bg-slate-400 text-black shadow-lg shadow-slate-500/25'
-                : 'bg-gray-700/50 text-gray-500 cursor-not-allowed'
-            }`}
-            title="Send message"
-          >
-            {isStreaming ? (
-              <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-            ) : (
-              <Send className="w-4 h-4" />
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Keyboard hints */}
-      <div className="px-1 text-[11px] text-slate-500">
-        Enter to send. Shift+Enter for a new line.
-      </div>
+  return <form className="space-y-2" onSubmit={event => { event.preventDefault(); send(); }}>
+    <label htmlFor="chat-question" className="text-sm font-medium">Your question</label>
+    <textarea id="chat-question" rows={3} value={value} onChange={event => onChange(event.target.value)}
+      onKeyDown={event => {
+        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !isStreaming) {
+          event.preventDefault();
+          send();
+        }
+      }}
+      className="w-full resize-y rounded-lg border border-border-default bg-bg-card p-3 text-base"
+    />
+    <div className="flex flex-wrap gap-2">
+      <button type="submit" className="btn-primary" disabled={!value.trim() || isStreaming}>Send question</button>
+      <button type="button" className="rounded-lg border border-border-default px-3 py-2 text-sm" onClick={toggleMic}>
+        {listening ? "Stop microphone" : "Use microphone"}
+      </button>
     </div>
-  );
-};
+    {status && <p role="status" className="text-sm text-text-secondary">{status}</p>}
+  </form>;
+}

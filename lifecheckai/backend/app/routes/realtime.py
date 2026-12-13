@@ -1,202 +1,110 @@
-from __future__ import annotations
-
-import math
-from collections import deque
-from typing import Any
+from time import time
 from uuid import uuid4
 
+from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, Body, Path, Query
-from lifecheckai.backend.app.services.db_service import get_all_cities
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
-class PresencePayload(BaseModel):
-    sessionId: str = Field(default="anonymous")
-    city: str = Field(default="Unknown")
-    lat: float = Field(default=0.0)
-    lon: float = Field(default=0.0)
-    timestamp: int | None = None
-    avatar: str = Field(default="🛡️")
-
-class CrowdReportPayload(BaseModel):
-    sessionId: str = Field(default="anonymous")
-    city: str = Field(default="Unknown")
-    lat: float = Field(default=0.0)
-    lon: float = Field(default=0.0)
-    type: str = Field(default="road_block")
-    description: str = Field(default="")
+from lifecheckai.backend.app.services.redis_service import get_all_cities, state_store
+from lifecheckai.backend.app.services.maps_service import public_city_center
+from lifecheckai.backend.app.utils.rules import haversine_km
 
 router = APIRouter(prefix="/realtime", tags=["Realtime"])
+limiter = Limiter(key_func=get_remote_address)
+PRESENCE_TTL = 30
+REPORT_TTL = 86400
 
-PRESENCE_TTL_MS = 30_000
-REPORT_TTL_MS = 24 * 60 * 60 * 1000
 
-presence_store: dict[str, dict[str, Any]] = {}
-crowd_reports: list[dict[str, Any]] = []
-activity_ring: deque[dict[str, Any]] = deque(maxlen=100)
+class PresencePayload(BaseModel):
+    sessionId: str = Field(min_length=1, max_length=128)
+    city: str = Field(default="Unknown", max_length=128)
+    avatar: str = Field(default="🛡️", max_length=20)
+
+
+class CrowdReportPayload(BaseModel):
+    sessionId: str = Field(min_length=1, max_length=128)
+    city: str = Field(default="Unknown", max_length=128)
+    lat: float = Field(ge=6, le=38)
+    lon: float = Field(ge=68, le=98)
+    type: str = Field(default="road_block", max_length=40)
+    description: str = Field(default="", max_length=280)
 
 
 def _now_ms() -> int:
-    import time
-
-    return int(time.time() * 1000)
+    return int(time() * 1000)
 
 
-def _add_activity(event_type: str, city: str, session_id: str, avatar: str, message: str) -> None:
-    activity_ring.appendleft(
-        {
-            "id": str(uuid4()),
-            "type": event_type,
-            "city": city,
-            "sessionId": session_id,
-            "avatar": avatar,
-            "message": message,
-            "timestamp": _now_ms(),
-        }
-    )
-
-
-def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    radius = 6371.0
-    dlat = math.radians(lat2 - lat1)
-    dlon = math.radians(lon2 - lon1)
-    a = (
-        math.sin(dlat / 2) ** 2
-        + math.cos(math.radians(lat1))
-        * math.cos(math.radians(lat2))
-        * math.sin(dlon / 2) ** 2
-    )
-    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-    return radius * c
-
-
-def _purge_expired_presence() -> None:
-    now = _now_ms()
-    expired = [sid for sid, row in presence_store.items() if now - int(row.get("timestamp", 0)) > PRESENCE_TTL_MS]
-    for sid in expired:
-        presence_store.pop(sid, None)
-
-
-def _purge_expired_reports() -> None:
-    now = _now_ms()
-    crowd_reports[:] = [row for row in crowd_reports if now - int(row.get("timestamp", 0)) <= REPORT_TTL_MS]
+def _add_activity(event_type: str, city: str, session_id: str, avatar: str, message: str):
+    state_store.append("activity", {
+        "id": str(uuid4()), "type": event_type, "city": city, "sessionId": session_id,
+        "avatar": avatar, "message": message, "timestamp": _now_ms(),
+    }, 100, REPORT_TTL)
 
 
 @router.post("/presence")
 def post_presence(payload: PresencePayload):
-    try:
-        session_id = payload.sessionId
-        row = {
-            "sessionId": session_id,
-            "city": payload.city,
-            "lat": payload.lat,
-            "lon": payload.lon,
-            "timestamp": payload.timestamp or _now_ms(),
-            "avatar": payload.avatar,
-        }
-        presence_store[session_id] = row
-        _add_activity("city_check", row["city"], session_id, row["avatar"], f"{row['city']} checked")
-        return {"ok": True}
-    except Exception:
-        return {"ok": True}
+    key = "presence:" + payload.sessionId
+    prior = state_store.get(key)
+    city_center = public_city_center(payload.city)
+    public_center = {key: city_center[key] for key in ("lat", "lon")} if city_center else {}
+    state_store.put(key, {**payload.model_dump(), **public_center, "timestamp": _now_ms()}, PRESENCE_TTL)
+    if not prior or prior["city"] != payload.city:
+        _add_activity("city_check", payload.city, payload.sessionId, payload.avatar, f"{payload.city} checked")
+    return {"ok": True}
+
 
 @router.get("/presence")
 def get_presence():
-    try:
-        _purge_expired_presence()
-        return list(presence_store.values())
-    except Exception:
-        return []
+    rows = state_store.items("presence")
+    result = []
+    for row in rows:
+        center = public_city_center(row["city"])
+        result.append({**row, "lat": center["lat"] if center else None, "lon": center["lon"] if center else None})
+    return result
 
 
 @router.post("/crowd-report")
-def post_crowd_report(payload: CrowdReportPayload):
-    try:
-        row = {
-            "id": str(uuid4()),
-            "sessionId": payload.sessionId,
-            "city": payload.city,
-            "lat": payload.lat,
-            "lon": payload.lon,
-            "type": payload.type,
-            "description": payload.description,
-            "upvotes": 0,
-            "timestamp": _now_ms(),
-        }
-        crowd_reports.insert(0, row)
-        _add_activity(
-            "crowd_report",
-            row["city"],
-            row["sessionId"],
-            "⚡",
-            f"Crowd report in {row['city']} ({row['type']})",
-        )
-        return row
-    except Exception:
-        return {
-            "id": "fallback",
-            "sessionId": "anonymous",
-            "city": "Unknown",
-            "lat": 0,
-            "lon": 0,
-            "type": "road_block",
-            "description": "",
-            "upvotes": 0,
-            "timestamp": _now_ms(),
-        }
+@limiter.limit("5/minute")
+def post_crowd_report(request: Request, payload: CrowdReportPayload):
+    report = {**payload.model_dump(), "id": str(uuid4()), "upvotes": 0, "timestamp": _now_ms()}
+    state_store.put("report:" + report["id"], report, REPORT_TTL)
+    _add_activity("crowd_report", payload.city, payload.sessionId, "⚡", f"Crowd report in {payload.city} ({payload.type})")
+    return report
 
 
 @router.get("/crowd-reports")
 def get_crowd_reports(
-    lat: float | None = Query(None),
-    lon: float | None = Query(None),
-    radius_km: float = Query(50),
+    lat: float | None = Query(None, ge=-90, le=90),
+    lon: float | None = Query(None, ge=-180, le=180),
+    radius_km: float = Query(50, gt=0),
 ):
-    try:
-        _purge_expired_reports()
-        if lat is None or lon is None:
-            return sorted(crowd_reports, key=lambda row: row.get("timestamp", 0), reverse=True)
-
-        filtered = [
-            row
-            for row in crowd_reports
-            if _distance_km(lat, lon, float(row.get("lat", 0)), float(row.get("lon", 0))) <= radius_km
-        ]
-        return sorted(filtered, key=lambda row: row.get("timestamp", 0), reverse=True)
-    except Exception:
-        return []
+    reports = sorted(state_store.items("report"), key=lambda row: row["timestamp"], reverse=True)
+    return [
+        {**row, "upvotes": state_store.vote_count(row["id"])}
+        for row in reports
+        if lat is None or lon is None or haversine_km(lat, lon, row["lat"], row["lon"]) <= radius_km
+    ]
 
 
 @router.get("/activity")
 def get_activity(limit: int = Query(20, ge=1, le=100)):
-    try:
-        return list(activity_ring)[:limit]
-    except Exception:
-        return []
+    return list(reversed(state_store.history("activity", limit)))
 
 
 @router.put("/crowd-report/{report_id}/upvote")
-def upvote_crowd_report(report_id: str = Path(...)):
-    try:
-        for row in crowd_reports:
-            if str(row.get("id")) == report_id:
-                row["upvotes"] = int(row.get("upvotes", 0)) + 1
-                return row
-        return {
-            "id": report_id,
-            "upvotes": 0,
-        }
-    except Exception:
-        return {
-            "id": report_id,
-            "upvotes": 0,
-        }
+@limiter.limit("20/minute")
+def upvote_crowd_report(
+    request: Request,
+    report_id: str = Path(..., max_length=64),
+    session_id: str = Query(..., alias="sessionId", min_length=1, max_length=128),
+):
+    row = state_store.vote(report_id, session_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Crowd report expired or not found.")
+    return row
+
 
 @router.get("/snapshot")
 def snapshot():
-    """
-    Returns latest snapshot of all cities.
-    Frontend polls this every 60s for live updates.
-    """
-    return {
-        "cities": get_all_cities()
-    }
+    return {"cities": get_all_cities()}

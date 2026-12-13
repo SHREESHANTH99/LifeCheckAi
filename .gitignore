@@ -10,6 +10,8 @@ Thumbs.db
 # Logs
 # -----------------------------
 *.log
+build_*.txt
+tsc_*.txt
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -46,10 +48,18 @@ lifecheckai/frontend/.vercel/
 lifecheckai/frontend/.env
 lifecheckai/frontend/.env.*
 !lifecheckai/frontend/.env.example
-lifecheckai/frontend/*.tsbuildinfo
+*.tsbuildinfo
 
 # -----------------------------
 # Rust / SpaceTimeDB module
 # -----------------------------
 lifecheck-sbt/**/target/
 
+
+lifecheckai/backend/data/raw/
+lifecheckai/backend/data/borewell_panel.parquet
+
+lifecheckai/backend/data/raw/
+
+pytest-cache-files-*/
+.pytest_cache/

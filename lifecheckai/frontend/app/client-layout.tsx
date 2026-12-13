@@ -9,24 +9,16 @@ import { CommandPalette } from "@/components/command/CommandPalette";
 import { CommandPaletteProvider } from "@/hooks/useCommandPalette";
 import { useRouter, usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-
-// Dynamic import of SpaceTimeDB provider with fallback
-const SpacetimeDBProvider = ({ children }: { children: ReactNode }) => {
-    // Note: SpaceTimeDB provider disabled for now as SDK compatibility needs resolution
-    // Hooks will gracefully handle fallback when not configured
-    return <>{children}</>;
-};
-  
+import { MotionConfig } from "framer-motion";
 
 function LayoutShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const isLanding = pathname === "/";
-  const navMode = isLanding ? "marketing" : "app";
 
   return (
     <>
-      <Navbar mode={navMode} />
+      <Navbar />
       <main className="pt-16 min-h-screen transition-all duration-300">
         {children}
       </main>
@@ -46,15 +38,15 @@ import { QueryProvider } from "@/app/providers/QueryProvider";
 export function ClientLayout({ children }: { children: ReactNode }) {
   return (
     <QueryProvider>
-      <SpacetimeDBProvider>
         <VoiceProvider>
           <SafetyProvider>
             <CommandPaletteProvider>
-              <LayoutShell>{children}</LayoutShell>
+              <MotionConfig reducedMotion="user">
+                <LayoutShell>{children}</LayoutShell>
+              </MotionConfig>
             </CommandPaletteProvider>
           </SafetyProvider>
         </VoiceProvider>
-      </SpacetimeDBProvider>
     </QueryProvider>
   );
 }

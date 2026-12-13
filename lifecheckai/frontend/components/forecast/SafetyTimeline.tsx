@@ -1,84 +1,74 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { motion } from "framer-motion";
-import { Clock3, CheckCircle, AlertTriangle, XCircle } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import type { SafetyData } from "@/types";
-import { generateForecast, getTrendSummary } from "@/lib/forecast";
+import { fetchForecast, formatForecastTime } from "@/lib/forecast";
 
-interface SafetyTimelineProps {
-  currentData: SafetyData;
-}
-
-export function SafetyTimeline({ currentData }: SafetyTimelineProps) {
-  const [selectedHour, setSelectedHour] = useState(0);
-  const forecast = useMemo(() => generateForecast(currentData), [currentData]);
-  const selected = forecast[selectedHour] || forecast[0];
-  const trend = useMemo(() => getTrendSummary(forecast), [forecast]);
+export function SafetyTimeline({ currentData }: { currentData: SafetyData }) {
+  const lat = currentData.coordinates?.lat;
+  const lon = currentData.coordinates?.lon;
+  const query = useQuery({
+    queryKey: ["forecast", currentData.city, lat, lon],
+    queryFn: ({ signal }) => fetchForecast(lat!, lon!, signal),
+    enabled: lat != null && lon != null,
+    staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
+    retry: false,
+  });
+  const forecast = query.data;
+  const best = query.isError ? null : forecast?.safe_activity_window;
+  const unavailable = lat == null || lon == null || query.isError;
 
   return (
-    <div className="card">
-      <div className="flex items-center gap-3 mb-5 border-b border-border-default pb-4">
-        <h3 className="font-family-grotesk text-lg font-semibold text-text-primary inline-flex items-center gap-2">
-          <Clock3 size={18} className="text-accent-primary" /> 6-Hour Safety Forecast
-        </h3>
-        <span className="text-[10px] border border-accent-purple/30 bg-accent-purple/10 text-accent-purple px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider">
-          AI Predicted
-        </span>
-      </div>
-
-      <div className="grid grid-cols-7 gap-2">
-        {forecast.map((hour, idx) => {
-          const barColor =
-            hour.verdict === "SAFE" ? "bg-safe" : hour.verdict === "CAUTION" ? "bg-warning" : "bg-danger";
-            
-          const Icon = hour.verdict === "SAFE" ? CheckCircle : hour.verdict === "CAUTION" ? AlertTriangle : XCircle;
-          const iconColor = hour.verdict === "SAFE" ? "text-safe" : hour.verdict === "CAUTION" ? "text-warning" : "text-danger";
-
-          return (
-            <button
-              key={hour.label}
-              onClick={() => setSelectedHour(idx)}
-              className={`rounded-xl border p-2 min-h-28 flex flex-col items-center justify-between transition-all cursor-pointer ${
-                hour.bestWindow
-                  ? "border-accent-primary shadow-[0_0_15px_rgba(255,255,255,0.15)] bg-accent-primary/5"
-                  : idx === selectedHour
-                  ? "border-accent-blue bg-accent-blue/10"
-                  : "border-border-default bg-bg-secondary/40 hover:border-border-light"
-              }`}
-            >
-              <div className={`flex items-center justify-center w-6 h-6 rounded-full bg-bg-card border border-border-default ${iconColor}`}>
-                 <Icon size={12} />
-              </div>
-              <div className="h-14 w-4 rounded bg-border-default/40 flex items-end overflow-hidden mt-2">
-                <motion.span
-                  className={`w-full ${barColor}`}
-                  initial={{ height: 0 }}
-                  animate={{ height: `${Math.max(15, Math.min(100, (hour.aqi / 300) * 100))}%` }}
-                />
-              </div>
-              <div className="text-center mt-2">
-                <p className="text-[10px] text-text-muted font-medium">{hour.label}</p>
-                <p className="text-xs font-bold text-text-primary">{Math.round(hour.temperature)}°</p>
-                {hour.bestWindow && <p className="text-[9px] text-accent-primary font-bold uppercase tracking-wider mt-1">Best</p>}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {selected && (
-        <div className="mt-4 rounded-xl border border-border-default bg-bg-secondary/40 p-3 text-sm">
-          <p className="text-text-primary font-medium mb-1">{selected.label} Snapshot</p>
-          <p className="text-text-secondary text-xs">
-            AQI {selected.aqi} | Temp {selected.temperature}°C | Risk {selected.verdict} | {selected.advice}
+    <section aria-labelledby="forecast-heading" className="rounded-xl border border-border-default p-4 sm:p-5">
+      <h2 id="forecast-heading" className="text-lg font-semibold">Hourly forecast</h2>
+      {!forecast ? (
+        <p role="status" className="mt-2 text-sm text-text-secondary">
+          {unavailable ? `Forecast unavailable for ${currentData.city}.` : `Loading forecast for ${currentData.city}…`}
+        </p>
+      ) : (
+        <>
+          <p className="mt-1 text-sm text-text-secondary">
+            Open-Meteo and Copernicus CAMS · {forecast.timezone}
+            {forecast.bias_corrected ? " · PM₂.₅ bias correction applied to available hours" : ""}
           </p>
-        </div>
+          {query.isError && (
+            <p role="status" className="mt-2 text-sm text-warning">
+              Refresh failed. Showing the forecast fetched {formatForecastTime(
+                forecast.fetched_at ?? new Date(query.dataUpdatedAt).toISOString(), forecast.timezone, true,
+              )}.
+            </p>
+          )}
+          {best && (
+            <p className="mt-3 border-l-2 border-accent-primary pl-3 text-sm">
+              Lowest-risk window · {formatForecastTime(best.start, forecast.timezone, true)} –{" "}
+              {formatForecastTime(best.end, forecast.timezone, true)} · {best.verdict}
+            </p>
+          )}
+          <div className="mt-3">
+            <table className="w-full table-fixed text-left text-sm tabular-nums">
+              <thead className="text-text-secondary">
+                <tr>
+                  <th scope="col" className="py-2 font-medium">Local time</th>
+                  <th scope="col" className="py-2 font-medium">PM AQI estimate</th>
+                  <th scope="col" className="py-2 font-medium">Temperature</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-default">
+                {forecast.hours.slice(0, 8).map(hour => (
+                  <tr key={hour.time}>
+                    <th scope="row" className="py-2 text-xs font-normal sm:text-sm">
+                      {formatForecastTime(hour.time, forecast.timezone, true)}
+                    </th>
+                    <td className="py-2">{hour.aqi ?? "Unavailable"}</td>
+                    <td className="py-2">{hour.temperature == null ? "Unavailable" : `${hour.temperature} °C`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
-
-      <div className="mt-3 rounded-xl border border-border-default bg-bg-secondary/30 p-3 text-sm text-text-secondary">
-        {trend}
-      </div>
-    </div>
+    </section>
   );
 }

@@ -3,12 +3,14 @@
 import React, { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ChatContainer } from '@/components/chat/ChatContainer';
+import { useSafety } from '@/app/context/SafetyContext';
 
 function ChatPageContent() {
   const searchParams = useSearchParams();
-  const city = searchParams.get('city') || 'Delhi';
+  const { state } = useSafety();
+  const city = searchParams.get('city') || state.safetyData?.city || 'Delhi';
 
-  return <ChatContainer initialCity={city} />;
+  return <ChatContainer key={city} initialCity={city} />;
 }
 
 export default function ChatPage() {

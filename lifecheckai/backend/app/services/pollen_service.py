@@ -8,6 +8,8 @@ def get_pollen(lat: float, lon: float) -> dict | None:
     Fetches pollen forecast using Google Pollen API.
     Returns: tree, grass, weed pollen levels
     """
+    if not GOOGLE_API_KEY:
+        return None
     params = {
         "location.latitude": lat,
         "location.longitude": lon,
@@ -20,13 +22,13 @@ def get_pollen(lat: float, lon: float) -> dict | None:
         res.raise_for_status()
         data = res.json()
 
-        daily_info = data.get("dailyInfo", [{}])[0]
+        daily_info = next(iter(data.get("dailyInfo") or []), {})
         pollen_types = daily_info.get("pollenTypeInfo", [])
 
         result = {}
         for pollen in pollen_types:
             name = pollen.get("displayName", "").lower()
-            index = pollen.get("indexInfo", {})
+            index = pollen.get("indexInfo") or {}
             result[name] = {
                 "level": index.get("value"),
                 "category": index.get("category", "Unknown")
@@ -34,6 +36,5 @@ def get_pollen(lat: float, lon: float) -> dict | None:
 
         return result if result else None
 
-    except Exception as e:
-        print(f"[POLLEN ERROR] {e}")
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
         return None
