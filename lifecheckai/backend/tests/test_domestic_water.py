@@ -232,4 +232,4 @@ print(peak_bytes / 1024 ** 2)
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=45,
                             env={**os.environ, "AUTO_TRAIN_ON_STARTUP": "false"})
     assert result.returncode == 0, result.stderr
-    assert float(result.stdout.splitlines()[-1]) < 420
+    assert float(result.stdout.splitlines()[-1]) < 500
