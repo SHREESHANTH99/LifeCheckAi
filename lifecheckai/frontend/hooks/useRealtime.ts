@@ -10,6 +10,7 @@ import {
   getCrowdReports,
   getActivityFeed,
   submitCrowdReport,
+  voteForCrowdReport,
   getSessionId,
   getAvatar,
 } from "@/lib/realtime-api";
@@ -19,9 +20,10 @@ interface UseRealtimeOptions {
   lat?: number;
   lon?: number;
   enabled?: boolean;
+  includeActivity?: boolean;
 }
 
-export function useRealtime({ city, lat, lon, enabled = true }: UseRealtimeOptions) {
+export function useRealtime({ city, lat, lon, enabled = true, includeActivity = true }: UseRealtimeOptions) {
   const [presence, setPresence] = useState<UserPresence[]>([]);
   const [crowdReports, setCrowdReports] = useState<CrowdReport[]>([]);
   const [activityFeed, setActivityFeed] = useState<ActivityEvent[]>([]);
@@ -42,7 +44,7 @@ export function useRealtime({ city, lat, lon, enabled = true }: UseRealtimeOptio
     };
 
     broadcast();
-    presenceInterval.current = setInterval(broadcast, 15000);
+    presenceInterval.current = setInterval(() => { if (!document.hidden) void broadcast(); }, 20000);
     return () => {
       if (presenceInterval.current) clearInterval(presenceInterval.current);
     };
@@ -63,7 +65,7 @@ export function useRealtime({ city, lat, lon, enabled = true }: UseRealtimeOptio
     };
 
     fetchPresence();
-    const interval = setInterval(fetchPresence, 8000);
+    const interval = setInterval(() => { if (!document.hidden) void fetchPresence(); }, 18000);
     return () => { active = false; clearInterval(interval); };
   }, [enabled, sessionId]);
 
@@ -77,12 +79,12 @@ export function useRealtime({ city, lat, lon, enabled = true }: UseRealtimeOptio
     };
 
     fetchReports();
-    const interval = setInterval(fetchReports, 20000);
+    const interval = setInterval(() => { if (!document.hidden) void fetchReports(); }, 30000);
     return () => { active = false; clearInterval(interval); };
   }, [lat, lon, enabled]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !includeActivity) return;
 
     const fetchActivity = async () => {
       const data = await getActivityFeed(15);
@@ -90,11 +92,17 @@ export function useRealtime({ city, lat, lon, enabled = true }: UseRealtimeOptio
     };
 
     fetchActivity();
-    feedInterval.current = setInterval(fetchActivity, 10000);
+    feedInterval.current = setInterval(() => { if (!document.hidden) void fetchActivity(); }, 30000);
     return () => {
       if (feedInterval.current) clearInterval(feedInterval.current);
     };
-  }, [enabled]);
+  }, [enabled, includeActivity]);
+
+  const voteOnReport = useCallback(async (id: string) => {
+    const updated = await voteForCrowdReport(id, sessionId);
+    if (updated) setCrowdReports(reports => reports.map(report => report.id === id ? updated : report));
+    return updated;
+  }, [sessionId]);
 
   const addCrowdReport = useCallback(
     async (report: Omit<CrowdReport, "id" | "upvotes" | "timestamp" | "sessionId">) => {
@@ -114,5 +122,6 @@ export function useRealtime({ city, lat, lon, enabled = true }: UseRealtimeOptio
     activeUserCount,
     sessionId,
     addCrowdReport,
+    voteOnReport,
   };
 }

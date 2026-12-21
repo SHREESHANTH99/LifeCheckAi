@@ -23,7 +23,7 @@ class LiveAlertFeed(BaseModel):
     official_fetched_at: str | None = None
 
 
-@router.get("/alerts/live", response_model=LiveAlertFeed)
+@router.get("/alerts/live", response_model=LiveAlertFeed, response_model_exclude_none=True)
 def live_alerts() -> LiveAlertFeed:
     official, fetched_at = get_sachet_feed()
     active = [LiveAlertItem(**alert) for alert in official]
@@ -37,7 +37,7 @@ def live_alerts() -> LiveAlertFeed:
                     type=alert.get("type", "general"),
                     level=alert.get("level", "info"),
                     message=alert.get("message", ""),
-                    timestamp=alert.get("timestamp"),
+                    timestamp=alert.get("timestamp") or data.get("assembled_at"),
                 )
             )
 

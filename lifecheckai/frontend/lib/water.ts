@@ -1,3 +1,4 @@
+import { API_BASE } from "@/lib/api/client";
 import type {
   WaterModelMetrics,
   WaterNearbyResponse,
@@ -7,10 +8,7 @@ import type {
   WaterTrends,
 } from "@/types/water";
 
-export const WATER_API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  "http://127.0.0.1:8000";
+export const WATER_API_BASE = API_BASE;
 
 export const WATER_PARAMETER_META: Record<
   string,

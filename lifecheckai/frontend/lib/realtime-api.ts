@@ -1,3 +1,6 @@
+import { apiClient } from "@/lib/api/client";
+import { createBrowserUuid } from "@/lib/browser-uuid";
+
 let fallbackSessionId: string | undefined;
 
 export function getSessionId(): string {
@@ -5,11 +8,11 @@ export function getSessionId(): string {
   try {
     const existing = sessionStorage.getItem("lifecheck_session");
     if (existing) return existing;
-    const id = crypto.randomUUID();
+    const id = createBrowserUuid();
     sessionStorage.setItem("lifecheck_session", id);
     return id;
   } catch {
-    return fallbackSessionId ??= crypto.randomUUID();
+    return fallbackSessionId ??= createBrowserUuid();
   }
 }
 
@@ -44,10 +47,8 @@ export interface ActivityEvent {
   timestamp: number;
 }
 
-const BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000";
-
 export async function broadcastPresence({ city, sessionId, avatar }: Pick<UserPresence, "city" | "sessionId" | "avatar">): Promise<void> {
-  await fetch(`${BASE}/realtime/presence`, {
+  await apiClient("/realtime/presence", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ city, sessionId, avatar }),
@@ -55,21 +56,23 @@ export async function broadcastPresence({ city, sessionId, avatar }: Pick<UserPr
 }
 
 export async function getActivePresence(): Promise<UserPresence[] | null> {
-  const res = await fetch(`${BASE}/realtime/presence`).catch(() => null);
-  if (!res?.ok) return null;
-  return res.json().catch(() => null);
+  return apiClient<UserPresence[]>("/realtime/presence").catch(() => null);
 }
 
 export async function submitCrowdReport(
   report: Omit<CrowdReport, "id" | "upvotes" | "timestamp">
 ): Promise<CrowdReport | null> {
-  const res = await fetch(`${BASE}/realtime/crowd-report`, {
+  return apiClient<CrowdReport>("/realtime/crowd-report", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(report),
   }).catch(() => null);
-  if (!res?.ok) return null;
-  return res.json();
+}
+
+export function voteForCrowdReport(id: string, sessionId: string) {
+  return apiClient<CrowdReport>(`/realtime/crowd-report/${encodeURIComponent(id)}/upvote`, {
+    method: "PUT", params: { sessionId },
+  }).catch(() => null);
 }
 
 export async function getCrowdReports(
@@ -77,19 +80,13 @@ export async function getCrowdReports(
   lon?: number,
   radius?: number
 ): Promise<CrowdReport[]> {
-  const params = new URLSearchParams();
-  if (typeof lat === "number") params.set("lat", String(lat));
-  if (typeof lon === "number") params.set("lon", String(lon));
-  if (typeof radius === "number") params.set("radius_km", String(radius));
-  const res = await fetch(`${BASE}/realtime/crowd-reports?${params}`).catch(() => null);
-  if (!res?.ok) return [];
-  return res.json();
+  return apiClient<CrowdReport[]>("/realtime/crowd-reports", {
+    params: { lat, lon, radius_km: radius },
+  }).catch(() => []);
 }
 
 export async function getActivityFeed(limit = 20): Promise<ActivityEvent[]> {
-  const res = await fetch(`${BASE}/realtime/activity?limit=${limit}`).catch(() => null);
-  if (!res?.ok) return [];
-  return res.json();
+  return apiClient<ActivityEvent[]>("/realtime/activity", { params: { limit } }).catch(() => []);
 }
 
 export const AVATARS = ["🛡️", "🌍", "🔬", "⚡", "🌿", "🔭", "🧬", "🌊"];

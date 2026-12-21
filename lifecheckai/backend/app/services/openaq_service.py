@@ -39,6 +39,14 @@ def _results(client: httpx.Client, url: str, **kwargs) -> list[dict]:
     return response.json().get("results") or []
 
 
+def _fresh_timestamp(value: str | None, now: datetime) -> datetime | None:
+    try:
+        timestamp = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return timestamp if timestamp.tzinfo and now - timedelta(days=1) <= timestamp <= now else None
+
+
 def get_openaq_air(lat: float, lon: float) -> dict | None:
     if not OPENAQ_API_KEY:
         return None
@@ -48,13 +56,16 @@ def get_openaq_air(lat: float, lon: float) -> dict | None:
     try:
         with httpx.Client(headers={"X-API-Key": OPENAQ_API_KEY}, timeout=3.0) as client:
             stations = _results(
-                client, LOCATIONS_URL, params={"coordinates": f"{lat},{lon}", "radius": 25000, "limit": 5}
+                client, LOCATIONS_URL, params={"coordinates": f"{lat},{lon}", "radius": 25000, "limit": 20}
             )
             nearby = sorted(
                 ((_station_distance(station, lat, lon), station) for station in stations),
                 key=lambda pair: pair[0],
             )
             for distance, station in nearby:
+                latest_report = (station.get("datetimeLast") or {}).get("utc")
+                if station.get("isMobile") or (latest_report and _fresh_timestamp(latest_report, now) is None):
+                    continue
                 sensors = _particulate_sensors(station)
                 if distance > 25 or not sensors or station.get("id") is None:
                     continue
@@ -64,7 +75,11 @@ def get_openaq_air(lat: float, lon: float) -> dict | None:
                     if remaining <= 0:
                         return None
                     latest = _results(client, f"{LOCATIONS_URL}/{station['id']}/latest", timeout=remaining)
-                except (httpx.HTTPStatusError, ValueError, AttributeError):
+                except httpx.HTTPStatusError as error:
+                    if error.response.status_code in {401, 403, 429}:
+                        return None
+                    continue
+                except (ValueError, AttributeError):
                     continue
 
                 readings: dict[str, tuple[datetime, float]] = {}
@@ -73,12 +88,8 @@ def get_openaq_air(lat: float, lon: float) -> dict | None:
                     value = measurement.get("value")
                     if not name or not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
                         continue
-                    observed_at = (measurement.get("datetime") or {}).get("utc")
-                    try:
-                        timestamp = datetime.fromisoformat(observed_at)
-                    except (TypeError, ValueError):
-                        continue
-                    if timestamp.tzinfo is None or not now - timedelta(days=1) <= timestamp <= now:
+                    timestamp = _fresh_timestamp((measurement.get("datetime") or {}).get("utc"), now)
+                    if timestamp is None:
                         continue
                     if name not in readings or timestamp > readings[name][0]:
                         readings[name] = (timestamp, value)
@@ -93,6 +104,7 @@ def get_openaq_air(lat: float, lon: float) -> dict | None:
                         "fetched_at": datetime.now(timezone.utc).isoformat(),
                         "station_name": station.get("name") or f"Station {station['id']}",
                         "station_distance_km": round(distance, 2),
+                        "provenance": "Particulate AQI estimate calculated from nearby OpenAQ ground measurements.",
                     }
     except (httpx.HTTPError, ValueError, TypeError, AttributeError):
         return None

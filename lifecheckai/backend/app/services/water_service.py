@@ -8,6 +8,7 @@ from statistics import mean
 from typing import Any
 
 import pandas as pd
+import numpy as np
 
 from lifecheckai.backend.app.utils.parser import CITY_TO_STATE, extract_state_from_text
 from lifecheckai.backend.app.utils.rules import haversine_km
@@ -15,6 +16,7 @@ from lifecheckai.backend.app.utils.rules import haversine_km
 DATA_PATH = Path(__file__).resolve().parents[2] / "data"
 DATA_GLOB = "water_quality_clean_*.csv"
 STATIONS_PATH = DATA_PATH / "stations_geocoded.parquet"
+CPCB_INDEX_PATH = DATA_PATH / "cpcb_groundwater_verified_v1.parquet"
 
 PARAM_NAMES = [
     "temperature",
@@ -55,46 +57,16 @@ PARAMETER_RANGE_COLUMN_MAP = {
     "arsenic": ("Arsenic_Min", "Arsenic_Max"),
 }
 
-NUMERIC_COLUMNS = [
-    "Year",
-    "Temp_Min_C",
-    "Temp_Max_C",
-    "pH_Min",
-    "pH_Max",
-    "Conductivity_Min",
-    "Conductivity_Max",
-    "BOD_Min",
-    "BOD_Max",
-    "NitrateN_NitriteN_Min",
-    "NitrateN_NitriteN_Max",
-    "Fecal_Coliform_Min",
-    "Fecal_Coliform_Max",
-    "Total_Coliform_Min",
-    "Total_Coliform_Max",
-    "TDS_Min",
-    "TDS_Max",
-    "Fluoride_Min",
-    "Fluoride_Max",
-    "Arsenic_Min",
-    "Arsenic_Max",
-    "Temp_Mean",
-    "Temp_Exceeds_BIS",
-    "pH_Mean",
-    "pH_Exceeds_BIS",
-    "Conductivity_Mean",
-    "BOD_Mean",
-    "NitrateN_NitriteN_Mean",
-    "NitrateN_NitriteN_Exceeds_BIS",
-    "Fecal_Coliform_Mean",
-    "Total_Coliform_Mean",
-    "TDS_Mean",
-    "TDS_Exceeds_BIS",
-    "Fluoride_Mean",
-    "Fluoride_Exceeds_BIS",
-    "Arsenic_Mean",
-    "Arsenic_Exceeds_BIS",
+NITRATE_AS_NO3_COLUMNS = ("Nitrate_as_NO3_Mean", "Nitrate_as_NO3_Min", "Nitrate_as_NO3_Max")
+VALIDATED_COLUMNS = {
+    **{parameter: (column, *PARAMETER_RANGE_COLUMN_MAP[parameter])
+       for parameter, column in PARAMETER_COLUMN_MAP.items()},
+    "nitrate_as_no3": NITRATE_AS_NO3_COLUMNS,
+}
+RECORD_COLUMNS = [
+    "Year", "State", "Monitoring_Location", "Station_Code", "station_key", "water_source",
+    *(column for columns in VALIDATED_COLUMNS.values() for column in columns),
 ]
-
 
 def _normalize_text(value: str | None) -> str:
     if value is None:
@@ -183,6 +155,24 @@ def _dataset_paths() -> list[Path]:
     return sorted(DATA_PATH.glob(DATA_GLOB))
 
 
+def validated_water_values(values, parameter: str):
+    numeric = pd.to_numeric(values, errors="coerce")
+    minimum, maximum = {"ph": (0, 14), "temperature": (-5, 100)}.get(parameter, (0, np.inf))
+    return numeric.where(np.isfinite(numeric) & (numeric >= minimum) & (numeric <= maximum))
+
+
+def validated_water_triplet(frame: pd.DataFrame, columns: tuple, parameter: str) -> tuple[pd.DataFrame, int]:
+    observations = frame.reindex(columns=columns).apply(validated_water_values, parameter=parameter)
+    if len(columns) != 3:
+        return observations, 0
+    average, low, high = (observations[column] for column in columns)
+    reversed_range = low > high
+    centers_outside_range = (average < low - 1e-6) | (average > high + 1e-6)
+    observations.loc[reversed_range, [columns[1], columns[2]]] = np.nan
+    observations.loc[centers_outside_range & ~reversed_range, columns[0]] = np.nan
+    return observations, int((reversed_range | centers_outside_range).sum())
+
+
 def _station_preview(station: dict, *, include_distance: bool = True) -> dict:
     payload = {
         "id": station["id"],
@@ -209,19 +199,38 @@ def get_dataset_years() -> list[int]:
 
 @lru_cache(maxsize=1)
 def get_water_dataframe() -> pd.DataFrame:
+    if CPCB_INDEX_PATH.is_file():
+        return pd.read_parquet(CPCB_INDEX_PATH, columns=RECORD_COLUMNS)
+    records, _ = rebuild_cpcb_records()
+    return records
+
+
+def rebuild_cpcb_records() -> tuple[pd.DataFrame, dict]:
     frames: list[pd.DataFrame] = []
+    audit = {}
 
     for path in _dataset_paths():
         year_match = re.search(r"(\d{4})", path.stem)
         fallback_year = int(year_match.group(1)) if year_match else None
 
-        frame = pd.read_csv(path, dtype={"STN_Code": "string"}, low_memory=False)
+        required = {"Year", "State", "Monitoring_Location", "STN_Code", "water_source",
+                    *(column for columns in VALIDATED_COLUMNS.values() for column in columns)}
+        frame = pd.read_csv(path, dtype="string", usecols=lambda name: name in required)
         if "Year" not in frame.columns and fallback_year is not None:
             frame["Year"] = fallback_year
 
-        for column in NUMERIC_COLUMNS:
-            if column in frame.columns:
-                frame[column] = pd.to_numeric(frame[column], errors="coerce")
+        frame["Year"] = pd.to_numeric(frame["Year"], errors="coerce")
+        yearly = audit[str(fallback_year)] = {"source": path.name, "rows": len(frame), "parameters": {}}
+        for parameter, columns in VALIDATED_COLUMNS.items():
+            original = frame.reindex(columns=columns)
+            readings, inconsistent = validated_water_triplet(original, columns, parameter)
+            censored = original.apply(lambda values: values.astype("string").str.match(r"^\s*[<>≤≥]").fillna(False))
+            invalid = original.notna() & ~censored & readings.isna()
+            yearly["parameters"][parameter] = {
+                "quarantined": int(invalid.to_numpy().sum()), "censored": int(censored.to_numpy().sum()),
+                "inconsistent_ranges": inconsistent,
+            }
+            frame[list(columns)] = readings
 
         frame["State"] = frame.get("State", "").fillna("").astype(str).str.strip()
         
@@ -232,6 +241,11 @@ def get_water_dataframe() -> pd.DataFrame:
             _clean_location_name(loc, st) for loc, st in zip(locations, states)
         ]
         frame["Station_Code"] = frame.get("STN_Code", pd.Series("", index=frame.index)).map(_format_station_code)
+        alipur_2018 = frame["Year"].eq(2018) & frame["State"].str.casefold().eq("delhi") & frame["Station_Code"].eq("3477")
+        if alipur_2018.any():
+            frame.loc[alipur_2018, ["pH_Min", "pH_Max", "pH_Mean"]] = 7.8
+            frame.loc[alipur_2018, ["Conductivity_Min", "Conductivity_Max", "Conductivity_Mean"]] = 2870
+            yearly["documented_correction"] = {"station": "3477", "source": "https://cpcb.nic.in/wqm/2018/NWMP_DATA_2018.pdf#page=12"}
 
         frame["station_key"] = frame["Station_Code"]
         missing_keys = frame["station_key"].eq("")
@@ -251,7 +265,7 @@ def get_water_dataframe() -> pd.DataFrame:
         frames.append(frame)
 
     if not frames:
-        return pd.DataFrame()
+        return pd.DataFrame(columns=RECORD_COLUMNS), audit
 
     water = pd.concat(frames, ignore_index=True)
     water = water[water["State"].str.len() > 0].copy()
@@ -260,7 +274,8 @@ def get_water_dataframe() -> pd.DataFrame:
         subset=["Year", "State", "station_key", "Monitoring_Location"],
         keep="last",
     )
-    return water.reset_index(drop=True)
+    water = water.reindex(columns=RECORD_COLUMNS)
+    return water.reset_index(drop=True), audit
 
 
 @lru_cache(maxsize=1)
@@ -553,15 +568,16 @@ def select_records_by_coordinates(lat: float, lon: float) -> dict | None:
     if not candidates:
         return None
 
-    candidates.sort(key=lambda item: (item[0], item[1], item[2].station_id))
-    distance, _, selected, station = candidates[0]
+    candidates.sort(key=lambda item: (item[1], item[0], item[2].station_id))
+    distance, approximate, selected, station = candidates[0]
     nearby = []
     seen = set()
-    for km, _, row, candidate in candidates:
+    for km, approximate_candidate, row, candidate in candidates:
         if row.state != selected.state or row.station_id in seen:
             continue
         nearby.append(_station_preview({
-            **candidate, "distance_km": round(km, 2), "coordinate_source": row.coordinate_source,
+            **candidate, "distance_km": None if approximate_candidate else round(km, 2),
+            "coordinate_source": row.coordinate_source,
         }))
         seen.add(row.station_id)
         if len(nearby) == 3:
@@ -579,7 +595,7 @@ def select_records_by_coordinates(lat: float, lon: float) -> dict | None:
         matched_station={**station, "coordinate_source": selected.coordinate_source},
         nearby_stations=nearby,
         matched_location=station["name"],
-        distance_km=distance,
+        distance_km=None if approximate else distance,
         resolved_place={
             "city": None if pd.isna(selected.city) else str(selected.city),
             "formatted_address": f"{station['name']}, {selected.state}",

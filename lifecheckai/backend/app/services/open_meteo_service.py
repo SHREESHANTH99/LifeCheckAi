@@ -99,8 +99,19 @@ def _fetch(url: str, lat: float, lon: float, _cache_interval: int) -> dict:
 
 
 def _load(url: str, lat: float, lon: float) -> dict | None:
+    args = (url, round(lat, 3), round(lon, 3), int(monotonic() // CACHE_TTL_SECONDS))
     try:
-        return _fetch(url, round(lat, 3), round(lon, 3), int(monotonic() // CACHE_TTL_SECONDS))
+        return _fetch(*args)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code not in (502, 503, 504):
+            return None
+    except (httpx.ConnectError, httpx.TimeoutException, httpx.RemoteProtocolError):
+        pass
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+        return None
+
+    try:
+        return _fetch(*args)
     except (httpx.HTTPError, ValueError, TypeError, AttributeError):
         return None
 

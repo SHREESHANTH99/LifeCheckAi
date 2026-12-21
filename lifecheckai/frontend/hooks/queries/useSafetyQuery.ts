@@ -22,10 +22,9 @@ export function useSafetyCityQuery(city: string | null | undefined) {
     gcTime: 10 * 60 * 1000, // 10m cache garbage collection
     refetchInterval: 60 * 1000, // automatic background sync every 60s
     retry: (failureCount, error) => {
-      // Don't retry on 404 (city not found)
-      if (error instanceof ApiError) return false;
-      return failureCount < 1;
+      return failureCount < 1 && (!(error instanceof ApiError) || [502, 503, 504].includes(error.status));
     },
+    retryDelay: 1500,
   });
 }
 

@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 import os
 import subprocess
 import sys
@@ -122,7 +122,6 @@ def test_domestic_impact_rejects_invalid_location(client, params):
 
 
 def test_unknown_city_uses_geocoder_failure_without_default_place(client, monkeypatch):
-    monkeypatch.setattr(maps_service, "GOOGLE_MAPS_API_KEY", "")
     response = client.get("/api/water/domestic-impact", params={"city": "XyzNotARealCity999"})
     assert response.status_code == 404
     assert "station" not in response.json()
@@ -138,7 +137,6 @@ def test_unknown_city_uses_geocoder_failure_without_default_place(client, monkey
     ("Leh", "Ladakh", 34.1667, 77.5833),
 ])
 def test_keyless_pan_india_water_coverage(client, monkeypatch, city, state, lat, lon):
-    monkeypatch.setattr(maps_service, "GOOGLE_MAPS_API_KEY", "")
     maps_service._resolved.clear()
     maps_service._provider_cache.clear()
 

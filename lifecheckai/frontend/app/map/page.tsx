@@ -1,123 +1,18 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useSafetyData } from "@/app/hooks/useSafetyData";
 import { SearchBar } from "@/components/ui/SearchBar";
 import { CrowdReportModal } from "@/components/realtime/CrowdReportModal";
-import { GoogleMapCanvas } from "@/components/map/GoogleMapCanvas";
+import { ConditionsMap, type FireDetection } from "@/components/map/ConditionsMap";
 import { useRealtime } from "@/hooks/useRealtime";
 import { getMapCityAqi, searchIndianLocations } from "@/lib/api/safety";
 import { apiClient } from "@/lib/api/client";
 
-const mapKey = process.env.NEXT_PUBLIC_LIFECHECK_KEYLESS === "1" ? "" : process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? "";
-interface FireDetection { latitude: number; longitude: number; acq_date: string; acq_time: string }
-
-interface GoogleLatLng {
-  lat: number;
-  lng: number;
-}
-
-interface GoogleMapInstance {
-  setCenter: (latLng: GoogleLatLng) => void;
-  panTo: (latLng: GoogleLatLng) => void;
-  setZoom: (zoom: number) => void;
-}
-
-interface GoogleOverlayInstance {
-  setMap: (map: GoogleMapInstance | null) => void;
-}
-
-interface GoogleMapsAPI {
-  maps: {
-    Map: new (
-      element: HTMLElement,
-      options: {
-        center: GoogleLatLng;
-        zoom: number;
-        mapTypeId?: string;
-        streetViewControl?: boolean;
-        fullscreenControl?: boolean;
-        mapTypeControl?: boolean;
-        styles?: Array<Record<string, unknown>>;
-      },
-    ) => GoogleMapInstance;
-    Marker: new (options: {
-      position: GoogleLatLng;
-      map: GoogleMapInstance;
-      title?: string;
-      label?: { text: string; color: string; fontSize: string; fontWeight: string };
-      icon?: {
-        path: number;
-        scale: number;
-        fillColor: string;
-        fillOpacity: number;
-        strokeColor: string;
-        strokeWeight: number;
-      };
-      zIndex?: number;
-    }) => GoogleOverlayInstance;
-    Circle: new (options: {
-      map: GoogleMapInstance;
-      center: GoogleLatLng;
-      radius: number;
-      fillColor: string;
-      fillOpacity: number;
-      strokeColor: string;
-      strokeOpacity: number;
-      strokeWeight: number;
-    }) => GoogleOverlayInstance;
-    SymbolPath: {
-      CIRCLE: number;
-    };
-  };
-}
-
-interface WindowWithGoogle extends Window {
-  google?: GoogleMapsAPI;
-}
-
-let googleMapsLoader: Promise<GoogleMapsAPI> | null = null;
-
-function loadGoogleMapsApi(apiKey: string): Promise<GoogleMapsAPI> {
-  if (googleMapsLoader) return googleMapsLoader;
-
-  googleMapsLoader = new Promise((resolve, reject) => {
-    const win = window as WindowWithGoogle;
-    if (win.google?.maps) {
-      resolve(win.google);
-      return;
-    }
-
-    const existing = document.getElementById("google-maps-script");
-    if (existing) {
-      existing.addEventListener("load", () => {
-        const loaded = (window as WindowWithGoogle).google;
-        if (loaded?.maps) resolve(loaded);
-        else reject(new Error("Google Maps failed to initialize"));
-      });
-      existing.addEventListener("error", () => reject(new Error("Google Maps script failed to load")));
-      return;
-    }
-
-    const script = document.createElement("script");
-    script.id = "google-maps-script";
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}`;
-    script.async = true;
-    script.defer = true;
-    script.onload = () => {
-      const loaded = (window as WindowWithGoogle).google;
-      if (loaded?.maps) resolve(loaded);
-      else reject(new Error("Google Maps failed to initialize"));
-    };
-    script.onerror = () => reject(new Error("Google Maps script failed to load"));
-    document.head.appendChild(script);
-  });
-
-  return googleMapsLoader;
-}
+const emptyFires: FireDetection[] = [];
 
 function MapContent() {
   const router = useRouter();
@@ -127,12 +22,8 @@ function MapContent() {
   const lat = coordinates?.lat;
   const lon = coordinates?.lon;
   const deviceLocation = !requested && ["coordinate_input", "browser_geolocation"].includes(data?.geocoding?.source ?? "");
-  const { presence, crowdReports, activeUserCount, addCrowdReport } = useRealtime({ city: data?.city, lat, lon });
+  const { presence, crowdReports, activeUserCount, addCrowdReport, voteOnReport } = useRealtime({ city: data?.city, lat, lon, includeActivity: false });
   const [showFires, setShowFires] = useState(false);
-  const [mapError, setMapError] = useState("");
-  const [map, setMap] = useState<GoogleMapInstance | null>(null);
-  const holder = useRef<HTMLDivElement | null>(null);
-  const google = useRef<GoogleMapsAPI | null>(null);
   const citiesQuery = useQuery({
     queryKey: ["map-city-aqi"], queryFn: ({ signal }) => getMapCityAqi(signal),
     staleTime: 300_000, refetchInterval: 300_000, retry: 1,
@@ -150,45 +41,17 @@ function MapContent() {
     enabled: showFires && lat != null && lon != null, retry: false, staleTime: 60_000,
   });
 
-  useEffect(() => {
-    if (!mapKey || !holder.current) return;
-    let active = true;
-    loadGoogleMapsApi(mapKey).then(api => {
-      if (!active || !holder.current) return;
-      google.current = api;
-      setMap(new api.maps.Map(holder.current, {
-        center: { lat: 22.6, lng: 79.4 }, zoom: 4, streetViewControl: false, mapTypeControl: false,
-      }));
-    }).catch(() => {
-      if (active) setMapError("Map imagery unavailable. City readings are still available.");
-    });
-    return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
-    if (!map || !google.current || lat == null || lon == null) return;
-    map.panTo({ lat, lng: lon });
-    map.setZoom(9);
-    const marker = new google.current.maps.Marker({ map, position: { lat, lng: lon }, title: data?.city });
-    return () => marker.setMap(null);
-  }, [map, lat, lon, data?.city]);
-
-  useEffect(() => {
-    if (!map || !google.current || !showFires || !fires.data?.available) return;
-    const maps = google.current.maps;
-    const markers = fires.data.fires.map(row => new maps.Marker({
-      map, position: { lat: row.latitude, lng: row.longitude }, title: `FIRMS detection · ${row.acq_date} UTC`,
-      icon: { path: maps.SymbolPath.CIRCLE, scale: 5, fillColor: "#e4a251", fillOpacity: 1, strokeColor: "#182124", strokeWeight: 1 },
-    }));
-    return () => markers.forEach(marker => marker.setMap(null));
-  }, [map, fires.data, showFires]);
-
-  function search(city: string) {
+  const search = useCallback((city: string) => {
     if (!city.trim()) return;
     selectCity(city);
     router.push(`/map?city=${encodeURIComponent(city.trim())}`);
-  }
-
+  }, [selectCity, router]);
+  const mapCities = useMemo(() => (citiesQuery.data?.cities ?? []).flatMap(city =>
+    city.coordinates ? [{ city: city.city, ...city.coordinates, ...city.air }] : []
+  ), [citiesQuery.data]);
+  const cityName = data?.city;
+  const selected = useMemo(() => !deviceLocation && cityName && lat != null && lon != null
+    ? { city: cityName, lat, lon } : undefined, [deviceLocation, cityName, lat, lon]);
   return <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-8 sm:py-9">
     <header>
       <h1 className="text-3xl font-semibold tracking-tight">Conditions map</h1>
@@ -233,7 +96,7 @@ function MapContent() {
             <Link href={`/water?city=${encodeURIComponent(requested ?? data.city)}`}>Check groundwater</Link>
           </div>
         </section>}
-        <GoogleMapCanvas apiKey={mapKey} mapInitError={mapError} mapHolderRef={node => { holder.current = node; }} mapInstance={map} presence={presence} crowdReports={crowdReports} lat={deviceLocation ? undefined : lat} lon={deviceLocation ? undefined : lon} />
+        <ConditionsMap selected={selected} cities={mapCities} presence={presence} reports={crowdReports} fires={showFires ? fires.data?.fires ?? emptyFires : emptyFires} onSelect={search} onVote={voteOnReport} />
         <div className="space-y-2 text-sm">
           <p className="text-text-secondary">Map layers · provider observations, unverified community reports, and NASA FIRMS satellite detections.</p>
           <p className="text-text-secondary">{activeUserCount == null ? "Viewer count unavailable" : `${activeUserCount} viewers`}</p>

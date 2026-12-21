@@ -3,10 +3,10 @@ services:
     name: lifecheckai-backend
     env: python
     region: oregon
-    plan: starter
+    plan: free
     rootDir: .
     buildCommand: pip install -r lifecheckai/backend/requirements.txt
-    startCommand: gunicorn -k uvicorn.workers.UvicornWorker -b 0.0.0.0:$PORT lifecheckai.backend.app.main:app
+    startCommand: uvicorn lifecheckai.backend.app.main:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /health
     envVars:
       - key: WEB_CONCURRENCY
@@ -20,6 +20,8 @@ services:
       - key: GEOCODING_REGION
         value: in
       - key: ENABLE_SCHEDULER
-        value: "true"
+        value: "false"
+      - key: ENVIRONMENT
+        value: production
       - key: SCHEDULER_INTERVAL_SECONDS
         value: "300"

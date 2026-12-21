@@ -171,7 +171,7 @@ export function parseSafetyResponse(raw: unknown): SafetyDataValidated {
       source: pollenSource.source,
       missing_types: pollenSource.missing_types,
       level: pollenSource.level || "Unknown",
-      advice: pollenSource.advice || "",
+      advice: pollenSource.availability_note || pollenSource.advice || "",
     },
     source: payload.source || "live",
     cache_hit: Boolean(payload.cache_hit),

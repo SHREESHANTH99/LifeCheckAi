@@ -9,10 +9,9 @@ from lifecheckai.backend.app.services import maps_service
 
 
 @pytest.fixture(autouse=True)
-def isolation(monkeypatch):
+def isolation():
     maps_service._resolved.clear()
     maps_service._provider_cache.clear()
-    monkeypatch.setattr(maps_service, "GOOGLE_MAPS_API_KEY", "")
     yield
     maps_service._resolved.clear()
     maps_service._provider_cache.clear()
@@ -25,14 +24,11 @@ def test_unknown_never_reaches_environment_feeds(monkeypatch):
     assert failure.value.status_code == 404
 
 
-def test_google_denial_falls_through_to_open_meteo_and_caches_pin(monkeypatch):
+def test_open_meteo_filters_to_india_and_caches_pin(monkeypatch):
     requests = []
-    monkeypatch.setattr(maps_service, "GOOGLE_MAPS_API_KEY", "fixture-key")
 
     async def request(_, url, params):
         requests.append(url)
-        if url == maps_service.GOOGLE_URL:
-            return {"status": "REQUEST_DENIED"}
         assert params == {"name": "110001", "count": 10, "language": "en", "format": "json", "countryCode": "IN"}
         return {"results": [
             {"name": "New Delhi", "latitude": 28.63, "longitude": 77.22, "admin1": "Delhi", "country_code": "IN"},
@@ -45,7 +41,7 @@ def test_google_denial_falls_through_to_open_meteo_and_caches_pin(monkeypatch):
     assert match["resolution_source"] == "open_meteo"
     assert match["geocoding"]["match"] == "postal_code"
     assert maps_service.get_coordinates("110001") == match
-    assert requests == [maps_service.GOOGLE_URL, maps_service.OPEN_METEO_URL]
+    assert requests == [maps_service.OPEN_METEO_URL]
 
 
 @pytest.mark.parametrize(("query", "name"), [("Goralhpur", "Gorakhpur"), ("Gwalor", "Gwalior")])

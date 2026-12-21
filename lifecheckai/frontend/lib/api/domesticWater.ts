@@ -41,6 +41,7 @@ export const domesticWaterSchema = z.strictObject({
   coverage_mode: z.enum(["local_station", "nearby_station", "nearest_regional_fallback"]),
   coverage_advisory: textOrNull,
   spatial_confidence: z.enum(["low", "medium", "high"]),
+  sample_age_days: z.int().min(0).nullish(),
   station: z.strictObject({
     ...point,
     ...basinContext,

@@ -30,7 +30,10 @@ export function DomesticWaterProvenance({ report }: { report: DomesticWater }) {
       <dl className="grid gap-3 border-t border-border-default pt-4 text-sm tabular-nums sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <dt className="text-text-secondary">Latest station sample</dt>
-          <dd className="mt-1"><time dateTime={station.sample_date}>{displayDate(station.sample_date)}</time></dd>
+          <dd className="mt-1">
+            <time dateTime={station.sample_date}>{displayDate(station.sample_date)}</time>
+            {report.sample_age_days != null && <> · {report.sample_age_days.toLocaleString("en-IN")} days old</>}
+          </dd>
         </div>
         <div>
           <dt className="text-text-secondary">Aquifer</dt>

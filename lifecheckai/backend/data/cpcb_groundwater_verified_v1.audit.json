@@ -1,0 +1,494 @@
+{
+  "2016": {
+    "parameters": {
+      "arsenic": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "bod": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "conductivity": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fecal_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fluoride": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate_as_no3": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "ph": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "tds": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "temperature": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "total_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 1,
+        "quarantined": 2
+      }
+    },
+    "rows": 205,
+    "source": "water_quality_clean_2016.csv"
+  },
+  "2017": {
+    "parameters": {
+      "arsenic": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "bod": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "conductivity": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fecal_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fluoride": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate_as_no3": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "ph": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "tds": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "temperature": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "total_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      }
+    },
+    "rows": 702,
+    "source": "water_quality_clean_2017.csv"
+  },
+  "2018": {
+    "documented_correction": {
+      "source": "https://cpcb.nic.in/wqm/2018/NWMP_DATA_2018.pdf#page=12",
+      "station": "3477"
+    },
+    "parameters": {
+      "arsenic": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "bod": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "conductivity": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fecal_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fluoride": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate_as_no3": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "ph": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 74
+      },
+      "tds": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "temperature": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "total_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      }
+    },
+    "rows": 736,
+    "source": "water_quality_clean_2018.csv"
+  },
+  "2019": {
+    "parameters": {
+      "arsenic": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "bod": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "conductivity": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fecal_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fluoride": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate_as_no3": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "ph": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "tds": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "temperature": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "total_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      }
+    },
+    "rows": 664,
+    "source": "water_quality_clean_2019.csv"
+  },
+  "2020": {
+    "parameters": {
+      "arsenic": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "bod": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "conductivity": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fecal_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fluoride": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate_as_no3": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "ph": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "tds": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "temperature": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "total_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      }
+    },
+    "rows": 172,
+    "source": "water_quality_clean_2020.csv"
+  },
+  "2021": {
+    "parameters": {
+      "arsenic": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "bod": {
+        "censored": 0,
+        "inconsistent_ranges": 442,
+        "quarantined": 884
+      },
+      "conductivity": {
+        "censored": 0,
+        "inconsistent_ranges": 553,
+        "quarantined": 1106
+      },
+      "fecal_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 54,
+        "quarantined": 108
+      },
+      "fluoride": {
+        "censored": 0,
+        "inconsistent_ranges": 295,
+        "quarantined": 590
+      },
+      "nitrate": {
+        "censored": 0,
+        "inconsistent_ranges": 134,
+        "quarantined": 268
+      },
+      "nitrate_as_no3": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "ph": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 1901
+      },
+      "tds": {
+        "censored": 0,
+        "inconsistent_ranges": 622,
+        "quarantined": 1244
+      },
+      "temperature": {
+        "censored": 0,
+        "inconsistent_ranges": 766,
+        "quarantined": 1532
+      },
+      "total_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 42,
+        "quarantined": 84
+      }
+    },
+    "rows": 956,
+    "source": "water_quality_clean_2021.csv"
+  },
+  "2022": {
+    "parameters": {
+      "arsenic": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "bod": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "conductivity": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fecal_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fluoride": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate_as_no3": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "ph": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "tds": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "temperature": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "total_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      }
+    },
+    "rows": 784,
+    "source": "water_quality_clean_2022.csv"
+  },
+  "2024": {
+    "parameters": {
+      "arsenic": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "bod": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "conductivity": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fecal_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "fluoride": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "nitrate_as_no3": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "ph": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 51
+      },
+      "tds": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "temperature": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      },
+      "total_coliform": {
+        "censored": 0,
+        "inconsistent_ranges": 0,
+        "quarantined": 0
+      }
+    },
+    "rows": 930,
+    "source": "water_quality_clean_2024.csv"
+  }
+}

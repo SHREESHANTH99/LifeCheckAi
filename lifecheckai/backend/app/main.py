@@ -23,9 +23,11 @@ from lifecheckai.backend.app.config import (
     ELEVENLABS_API_KEY,
     ELEVENLABS_VOICE_ID,
     ENABLE_SCHEDULER,
+    ENABLE_GEMINI_TTS,
     ENVIRONMENT,
     GEMINI_API_KEY,
     GEMINI_TTS_MODEL,
+    LLM_FREE_TIER_CONFIRMED,
 )
 from lifecheckai.backend.app.routes import alerts
 from lifecheckai.backend.app.routes import chat
@@ -37,16 +39,20 @@ from lifecheckai.backend.app.services.scheduler import scheduler
 from lifecheckai.backend.app.services.ml_service import get_metrics, train_model, warm_up_model
 from lifecheckai.backend.app.services.open_meteo_service import load_aqi_bias_model
 from lifecheckai.backend.app.services.redis_service import state_metrics
+from lifecheckai.backend.app.services.firms_service import firms_status
+from lifecheckai.backend.app.services.air_service import air_provider_status
 from lifecheckai.backend.app.services.domestic_water_service import prewarm_domestic_water
 from lifecheckai.backend.app.services.maps_service import warm_gazetteer, warm_postcodes
 from lifecheckai.backend.app.services.water_service import STATIONS_PATH, _load_station_coordinates
 
 logger = logging.getLogger(__name__)
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await asyncio.to_thread(_warm_assets)
+    if AUTO_TRAIN_ON_STARTUP:
+        await asyncio.to_thread(train_model)
     task = asyncio.create_task(scheduler()) if ENABLE_SCHEDULER else None
     try:
         yield
@@ -160,9 +166,15 @@ async def _generate_elevenlabs_audio(text: str) -> Response:
         raise RuntimeError("ElevenLabs API key is not configured.")
 
     async with httpx.AsyncClient(timeout=30.0) as client:
+        headers = {"xi-api-key": ELEVENLABS_API_KEY}
+        subscription = await client.get("https://api.elevenlabs.io/v1/user/subscription", headers=headers)
+        subscription.raise_for_status()
+        budget = subscription.json()
+        if budget.get("tier") != "free" or budget.get("character_limit", 0) - budget.get("character_count", 0) < len(text):
+            raise HTTPException(status_code=503, detail="Free speech quota is unavailable.")
         response = await client.post(
             f"https://api.elevenlabs.io/v1/text-to-speech/{ELEVENLABS_VOICE_ID}",
-            headers={"xi-api-key": ELEVENLABS_API_KEY},
+            headers=headers,
             json={
                 "text": text,
                 "model_id": "eleven_multilingual_v2",
@@ -178,27 +190,30 @@ async def _generate_elevenlabs_audio(text: str) -> Response:
         return Response(content=response.content, media_type="audio/mpeg")
 
 
+_speech_lock = asyncio.Lock()
+
+
 @app.post("/api/voice/speak")
 @limiter.limit("10/minute")
 async def voice_speak(request: Request, payload: VoiceSpeakRequest) -> Response:
-    try:
-        return await _generate_gemini_audio(payload.text)
-    except Exception:
-        logger.warning("Gemini speech generation failed.", exc_info=True)
-        if not ELEVENLABS_API_KEY:
-            raise HTTPException(
-                status_code=502,
-                detail="Speech generation is unavailable.",
-            )
-
-    try:
-        return await _generate_elevenlabs_audio(payload.text)
-    except Exception:
-        logger.exception("ElevenLabs speech generation failed.")
-        raise HTTPException(
-            status_code=502,
-            detail="Speech generation is unavailable.",
-        )
+    gemini_enabled = ENABLE_GEMINI_TTS and LLM_FREE_TIER_CONFIRMED and GEMINI_API_KEY
+    if not (gemini_enabled or ELEVENLABS_API_KEY):
+        raise HTTPException(status_code=503, detail="Speech generation is not configured.")
+    if gemini_enabled:
+        try:
+            return await asyncio.wait_for(_generate_gemini_audio(payload.text), timeout=3.5)
+        except Exception:
+            logger.warning("Gemini speech generation failed.")
+    if ELEVENLABS_API_KEY:
+        try:
+            async with asyncio.timeout(6):
+                async with _speech_lock:
+                    return await _generate_elevenlabs_audio(payload.text)
+        except HTTPException:
+            raise
+        except Exception:
+            logger.warning("ElevenLabs speech generation failed.")
+    raise HTTPException(status_code=502, detail="Speech generation is unavailable.")
 
 
 @app.get("/")
@@ -207,6 +222,7 @@ def home():
 
 @app.get("/health")
 def health():
+    readiness()
     return {
         "status": "ok",
         "version": "1.0.0",
@@ -216,14 +232,23 @@ def health():
 
 @app.get("/api/health/metrics")
 def health_metrics():
-    water_metrics = get_metrics()
+    water_metrics = get_metrics(load=False)
     return {
         "uptime_seconds": int(monotonic() - started_at),
         "water_model_version": water_metrics.get("model_version"),
         "water_temporal_roc_auc": (water_metrics.get("temporal_metrics") or {}).get("roc_auc"),
-        "aqi_bias_model_loaded": bool(load_aqi_bias_model()),
+        "aqi_bias_model_loaded": bool(load_aqi_bias_model.cache_info().currsize),
+        "providers": {"nasa_firms": firms_status(), "air_quality": air_provider_status()},
         **state_metrics(),
     }
+
+
+@app.get("/ready", include_in_schema=False)
+def readiness():
+    available = STATIONS_PATH.is_file() and STATIONS_PATH.with_name("borewell_latest_index.parquet").is_file()
+    if not available:
+        raise HTTPException(status_code=503, detail="Water station indexes are missing.")
+    return {"status": "ready"}
 
 
 def _warm_assets():

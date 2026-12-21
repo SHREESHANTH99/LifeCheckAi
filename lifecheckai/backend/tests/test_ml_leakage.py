@@ -200,3 +200,21 @@ def test_nearby_ranks_cached_parquet_coordinates(monkeypatch):
     assert selected["distance_km"] == 0
     assert selected["resolved_place"]["city"] is None
     assert selected["frame"]["station_key"].unique().tolist() == ["1"]
+    assert selected["nearby_stations"][1].get("distance_km") is None
+    centroid_only = coordinates.loc[coordinates["station_id"].eq("2")]
+    monkeypatch.setattr(water_service, "_load_station_coordinates", lambda _: centroid_only)
+    centroid = water_service.select_records_by_coordinates(28.7, 77.2)
+    assert centroid["matched_station"]["coordinate_source"] == "city_centroid"
+    assert centroid["distance_km"] is None
+
+
+def test_impossible_ph_is_quarantined_before_station_aggregation():
+    records = _station_records().copy()
+    records.loc[:, "pH_Mean"] = 2150.02
+    records.loc[:, "pH_Min"] = -1
+    records.loc[:, "pH_Max"] = 2870
+    from lifecheckai.backend.app.services.ml_service import _station_readings
+
+    readings = _station_readings(records)
+    assert not readings.empty
+    assert readings[["ph", "ph_min", "ph_max"]].isna().all().all()

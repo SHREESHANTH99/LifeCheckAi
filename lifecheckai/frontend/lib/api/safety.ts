@@ -86,6 +86,7 @@ export async function searchIndianLocations(query: string, signal?: AbortSignal)
 
 export interface MapCityAir {
   city: string;
+  coordinates?: { lat: number; lon: number };
   air: { aqi: number | null; source?: string | null; provenance?: string | null };
 }
 

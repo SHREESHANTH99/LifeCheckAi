@@ -1,5 +1,7 @@
 "use client";
 
+import { API_BASE } from "@/lib/api/client";
+
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useRouter } from "next/navigation";
@@ -20,7 +22,7 @@ import {
 import { useCommandPalette } from "@/hooks/useCommandPalette";
 import { trackTaskStart, trackTaskComplete, trackInteraction } from "@/lib/telemetry";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000";
+
 const RECENT_KEY = "lifecheck_recent_searches";
 
 type CityResult = { value: string; subtitle?: string };

@@ -102,8 +102,8 @@ def get_water_trends(
 
 @router.get("/nearby")
 def get_nearby_water_quality(
-    lat: float = Query(..., ge=-90, le=90),
-    lon: float = Query(..., ge=-180, le=180),
+    lat: float = Query(..., ge=6, le=38),
+    lon: float = Query(..., ge=68, le=98),
 ):
     result = ml_service.get_nearby_insights(lat, lon)
     if not result:

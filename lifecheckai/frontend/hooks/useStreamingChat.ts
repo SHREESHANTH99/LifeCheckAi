@@ -1,3 +1,4 @@
+import { API_BASE } from "@/lib/api/client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface StreamOptions {
@@ -82,10 +83,7 @@ export const useStreamingChat = () => {
     error: null,
   });
 
-  const apiBaseUrl =
-    process.env.NEXT_PUBLIC_API_BASE_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://127.0.0.1:8000";
+  const apiBaseUrl = API_BASE;
 
   const streamMessage = useCallback(
     async (query: string, options: StreamOptions) => {

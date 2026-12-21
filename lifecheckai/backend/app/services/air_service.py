@@ -1,4 +1,6 @@
 import asyncio
+from datetime import datetime, timezone
+from threading import Lock
 
 from ..config import OPENAQ_API_KEY
 from ..utils.ttl_cache import TTLCache
@@ -9,6 +11,13 @@ CAMS_PROVENANCE = (
     "Nearest ground station unavailable; using Open-Meteo CAMS regional model estimate for this location"
 )
 _air_cache = TTLCache(256, 300)
+_status_lock = Lock()
+_last_air_status: dict = {}
+
+
+def air_provider_status() -> dict:
+    with _status_lock:
+        return {"openaq_configured": bool(OPENAQ_API_KEY), **_last_air_status}
 
 
 def _modeled_air(lat: float, lon: float) -> dict | None:
@@ -17,6 +26,12 @@ def _modeled_air(lat: float, lon: float) -> dict | None:
 
 
 def _cache_reading(key: tuple[float, float], result: dict | None) -> dict | None:
+    with _status_lock:
+        _last_air_status.update(
+            source=result.get("source") if result else None,
+            available=bool(result and result.get("aqi") is not None),
+            checked_at=datetime.now(timezone.utc).isoformat(),
+        )
     if result and result.get("aqi") is not None:
         _air_cache.put(key, result)
     return result
