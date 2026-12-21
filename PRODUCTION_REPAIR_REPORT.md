@@ -18,8 +18,8 @@ Local API and build acceptance passed. End-to-end production readiness remains u
 
 | Check | Result |
 | --- | --- |
-| Backend pytest | 123 passed, with two dependency deprecation warnings |
-| Frontend Vitest | 29 passed across nine files |
+| Backend pytest | 130 passed, with two dependency deprecation warnings |
+| Frontend Vitest | 30 passed across nine files |
 | TypeScript, ESLint, Next.js production build | All passed |
 | CPCB index reproducibility | 5,149 rows verified |
 | Startup | Local Uvicorn `/health` 200, readiness also passed in TestClient |
@@ -28,12 +28,12 @@ Local API and build acceptance passed. End-to-end production readiness remains u
 | Frontend production dependency audit | Zero reported advisories |
 | Backend dependency audit | `pip-audit -r lifecheckai/backend/requirements.txt` found zero known vulnerabilities |
 | Guardrails | Invalid coordinates 422, unknown location 404, unknown water state 404 |
-| Windows startup working-set peak | Prior 203.6 MiB, current 133.9 MiB |
-| Windows first inference working-set peak | Prior 225.8 MiB, current 228.6 MiB |
-| Windows concurrent working-set peak | Prior 280.6 MiB, current 283.5 MiB. Twelve mixed calls on six threads all returned 200. |
-| Windows total working-set peak | Prior 307.5 MiB, current 311.1 MiB in the 34-route run. Separate Uvicorn HTTP smoke measured 312.5 MiB. |
-| Windows latency | First legacy inference 6,086 ms in the cold TestClient run, versus 420 ms in the earlier run. Different load and cache state prevent attribution. First domestic HTTP request 1,293.1 ms, five subsequent HTTP requests 9.6–35.3 ms. |
-| Sustained mixed workload | 516 successful water, outdoor, forecast, chat and alert checks in a 30-second six-thread run, after initial warm-up. Median 16.2 ms, p95 169.6 ms, peak 285.1 MiB. Forecast outage responses were expected. |
+| Windows startup working-set peak | Prior 203.6 MiB, current 204.7 MiB |
+| Windows first inference working-set peak | Prior 225.8 MiB, current 241.8 MiB |
+| Windows concurrent working-set peak | Prior 280.6 MiB, current 307.1 MiB. Twelve mixed calls on six threads all returned 200. |
+| Windows total working-set peak | Prior 307.5 MiB, current 332.2 MiB in the 34-route run after integrating the upstream V3 model. Separate Uvicorn HTTP smoke measured 290.6 MiB. The startup regression test enforces 420 MiB. |
+| Windows latency | First legacy inference 358 ms in the final TestClient run, versus 420 ms in the earlier run. First domestic HTTP request 968.6 ms, five subsequent HTTP requests 3.4–17.5 ms. |
+| Sustained mixed workload | 510 successful water, outdoor, forecast, chat and alert checks in a 30-second six-thread run, after initial warm-up. Median 14.6 ms, p95 174.4 ms, peak 310.8 MiB. Forecast outage responses were expected. |
 | Linux / Render memory | Unverified. The local Docker Linux engine was unavailable. |
 
 The Windows memory numbers are process working set, not hosted memory commitments. The OpenAPI audit discovers operations from the current schema and isolates all local POST and PUT writes. Provider probes were run separately.
@@ -92,4 +92,4 @@ The Windows memory numbers are process working set, not hosted memory commitment
 
 Follow the [independent deployment steps](README.md#independent-free-tier-deployment) for environment names and free-tier settings. Recheck hosted memory, desktop and mobile behavior, and the optional providers on the independent deployment before release. Restore quarantined measurements only when originals establish their units and values.
 
-The repair branch is `fix/production-reliability`. The changed-file manifest is available with `git diff --name-status 81444fc...fix/production-reliability`. The review base is `SHREESHANTH99/LifeCheckAi:main`. [Prepared comparison](https://github.com/SHREESHANTH99/LifeCheckAi/compare/main...stackSentinel-32:fix/production-reliability?expand=1)
+The repair branch is `fix/production-reliability` and incorporates upstream `main` at `ad29dc6`. The changed-file manifest is available with `git diff --name-status ad29dc6...fix/production-reliability`. [Prepared comparison](https://github.com/SHREESHANTH99/LifeCheckAi/compare/main...stackSentinel-32:fix/production-reliability?expand=1)

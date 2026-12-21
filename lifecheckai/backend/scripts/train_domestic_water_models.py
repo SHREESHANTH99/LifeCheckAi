@@ -52,10 +52,10 @@ ESTIMATOR_PARAMS = {
 }
 
 
-def load_panel():
+def load_panel(extra_fields=()):
     fields = [
         "station_key", "state_key", "district_key", "year", "month", "sample_date",
-        *COORDINATES, *CATEGORIES, *GWL, *REFERENCE_FIELDS,
+        *COORDINATES, *CATEGORIES, *GWL, *REFERENCE_FIELDS, *extra_fields,
     ]
     panel = pd.read_parquet(PANEL_PATH, columns=fields)
     station_ids, station_keys = pd.factorize(panel["station_key"], sort=True)

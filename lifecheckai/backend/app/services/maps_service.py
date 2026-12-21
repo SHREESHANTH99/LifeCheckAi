@@ -27,6 +27,7 @@ CAPITALS = {
     "Kolkata": ("West Bengal", "Kolkata", 22.5726, 88.3639),
     "Hyderabad": ("Telangana", "Hyderabad", 17.3850, 78.4867),
     "Jaipur": ("Rajasthan", "Jaipur", 26.9124, 75.7873),
+    "Guwahati": ("Assam", "Kamrup Metropolitan", 26.1445, 91.7362),
     "Leh": ("Ladakh", "Leh", 34.1667, 77.5833),
     "Kohima": ("Nagaland", "Kohima", 25.6751, 94.1086),
     "Shimla": ("Himachal Pradesh", "Shimla", 31.1048, 77.1734),

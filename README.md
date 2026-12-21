@@ -7,37 +7,57 @@ LifeCheck AI is an environmental risk dashboard for Indian cities. Its domestic 
 ## Water architecture
 
 1. **Offline feature store.** The CGWB pipeline cleaned 108,511 historical samples into an index of 20,127 borewells across 31 states and union territories. NAQUIM aquifer polygons matched 20,114 stations in EPSG:7755, approximately 99.935%, including the 5 km edge fallback. All 20,127 stations matched 2021–2025 groundwater-level context through a nearby well or district fallback. Depletion slopes were available for 16,914 stations. The engine keeps 1,499 CPCB 2024 river stations in a separate lookup. [Feature-store builder](lifecheckai/backend/scripts/build_pan_india_water_store.py)
-2. **Layer 1 · Forecasting.** Seven LightGBM targets use prior-year station history, as-of groundwater-level features, and training-only neighbor estimates. Temporal validation trains through 2021 and holds out 2022–2025. Five district-disjoint folds measure transfer to unseen localities. IMD rainfall appears separately as seasonal recharge context. The API serves empirical p10–p90 intervals for eligible forecasts and SHAP drivers for hardness and TDS. Alkalinity uses persistence because its holdout MAE was worse than the persistence baseline. Iron beat temporal persistence but had negative spatial R², so its ML forecast requires measured iron history within 15 km. [Trainer](lifecheckai/backend/scripts/train_domestic_water_models.py)
+2. **Layer 1 · Forecasting.** The v3 pH forecast models changes from the last monitored reading and uses a district-validated spatial model for localities without station history. The other eligible forecasts retain their v2 models, including the hardness and TDS SHAP drivers. Alkalinity retains persistence and the iron forecast requires measured history within 15 km. Forecast bands use empirical residuals. [Benchmark and trainer](lifecheckai/backend/scripts/benchmark_domestic_water_v3.py)
 3. **Layer 2 · Deterministic assessment.** BIS IS 10500:2012 (Amendments 1–4) and household-impact rules evaluate current estimates and the one-year outlook. The API lists missing tests in `untested_critical_params`, including nitrate, fluoride, and E. coli or total coliform. The results describe regional monitoring. Household drinking-water decisions require a sample from the household supply.
 
-### Exact domestic model scores
+### Forecasting performance
 
-MAE and RMSE are in each parameter’s original units. Spatial metrics pool the district validation predictions. [Model metrics](lifecheckai/backend/models/domestic_water_metrics.json)
+The v3 candidate used the frozen v2 2022–2025 holdout and the same five district-disjoint folds. Temporal MAE changes are relative to v2. Negative changes indicate lower error. Skill compares the candidate with persistence. MAE uses the parameter’s original units.
 
-| Parameter | Temporal holdout MAE | Persistence MAE | Spatial CV MAE | Spatial CV RMSE | Spatial CV R² |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| hardness | 135.57096540458858 | 186.813720703125 | 144.5112561929652 | 279.42223518019256 | 0.1203118051870663 |
-| tds | 520.8119554485229 | 601.4346313476562 | 540.2810716931712 | 1206.1997308373666 | 0.028424065677077892 |
-| chloride | 118.22879389919778 | 152.96621704101562 | 123.60501559902355 | 376.4493398591988 | 0.09161629511767577 |
-| ph | 0.30787731458051315 | 0.4020180404186249 | 0.32492402348957233 | 0.45568395068512185 | 0.023607114453033984 |
-| iron | 0.20930751503662917 | 0.22570347785949707 | 0.2292633280140166 | 1.2791598746431767 | -0.018947710889305247 |
-| sulphate | 64.4663002335064 | 94.769287109375 | 64.78944961394406 | 265.6659576994931 | 0.06331464354472971 |
-| alkalinity | 165.53376381649292 | 108.01600646972656 | 123.28320687234458 | 187.6348779490999 | -0.1774715006879095 |
+| Parameter | Temporal MAE v2 | Temporal MAE v3 | Change | Skill vs. persistence | Spatial MAE v2 | Spatial MAE v3 | Log-R² temporal / spatial | MdAPE temporal / spatial | Active forecast |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Hardness | 135.571 | 150.141 | +10.75% | +19.63% | 144.511 | 145.540 | 0.316 / 0.362 | 36.1% / 35.7% | v2 |
+| TDS | 520.812 | 536.304 | +2.97% | +10.83% | 540.281 | 531.279 | 0.208 / 0.206 | 42.4% / 40.7% | v2 |
+| Chloride | 118.229 | 130.236 | +10.16% | +14.86% | 123.605 | 123.905 | 0.269 / 0.385 | 59.4% / 58.4% | v2 |
+| pH | 0.308 | 0.305 | -0.79% | +24.02% | 0.325 | 0.320 | 0.125 / 0.039 | 3.0% / 3.2% | v3 residual / spatial |
+| Iron | 0.209 | 0.163 | -22.26% | +27.91% | 0.229 | 0.187 | -0.043 / -0.122 | 72.1% / 99.9% | v2 within 15 km |
+| Sulphate | 64.466 | 67.257 | +4.33% | +29.03% | 64.789 | 66.773 | 0.156 / 0.156 | 55.3% / 56.4% | v2 |
+| Alkalinity | 165.534 | 186.107 | +12.43% | -72.30% | 123.283 | 185.504 | -12.986 / -12.654 | 99.5% / 99.3% | Persistence |
+
+### Calibrated BIS exceedance probabilities
+
+Each score pair is temporal holdout / pooled spatial CV. The water page shows the two classifiers that passed the discrimination, calibration and Brier checks. Their probabilities describe regional monitoring.
+
+| Threshold | ROC-AUC | PR-AUC | Brier score | ECE | Decision |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Hardness > 200 mg/L | 0.771 / 0.718 | 0.810 / 0.786 | 0.210 / 0.211 | 0.150 / 0.146 | Withheld by ECE gate |
+| TDS > 500 mg/L | 0.723 / 0.686 | 0.757 / 0.755 | 0.226 / 0.230 | 0.089 / 0.054 | Active |
+| Chloride > 250 mg/L | 0.801 / 0.785 | 0.483 / 0.451 | 0.112 / 0.114 | 0.086 / 0.053 | Active |
+| Iron > 0.3 mg/L | — | — | — | — | Only 2 positive 2021 calibration rows |
+
+### Split-conformal quantile intervals
+
+The quantile models trained through 2020 and calibrated on observations from 2021. Width changes compare against v2’s frozen empirical residual intervals on the same holdout. Negative reductions indicate wider intervals.
+
+| Parameter | Nominal coverage | Holdout coverage | v2 coverage | Width reduction vs. v2 | Decision |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Hardness | 80% | 96.16% | 80.01% | -99.39% | Retained empirical band |
+| TDS | 80% | 89.66% | 79.99% | -13.88% | Retained empirical band |
+| Chloride | 80% | 94.12% | 79.98% | -211.11% | Retained empirical band |
+| pH | 80% | 90.43% | 79.99% | -53.63% | Retained empirical band |
+
+[Exact model metrics](lifecheckai/backend/models/domestic_water_metrics.json) · [V3 review and rejected experiments](V3_REVIEW.md)
 
 ## Serving footprint
 
-See the [production repair report](PRODUCTION_REPAIR_REPORT.md) for the current endpoint audit, CPCB data audit, and measured memory. The figures below describe the earlier domestic-water release probe.
-
-Render’s Free and Starter web plans provide 512 MB RAM. LifeCheck runs one API worker on Python 3.12 with startup training disabled. The Windows Python 3.12.10 release probe exercised FastAPI startup, the legacy nearby-water route, and domestic forecasts for Delhi, Bengaluru, and Jaipur. It measured **285.367 MiB working set** after warm requests and **291.656 MiB peak** (305,823,744 bytes), against a local acceptance ceiling of 420 MiB. The probe used keyless settings and disabled the scheduler. [Render compute plans](https://render.com/docs/compute-plans)
-
-A separate local TestClient run measured **25.68–29.53 ms** warm median domestic-response latency across four cities. Hosted latency and memory depend on the worker environment and traffic.
+The [production repair report](PRODUCTION_REPAIR_REPORT.md) documents the current endpoint audit and memory measurements. The earlier v3 keyless Windows probe peaked at **328.594 MiB** after startup and eight cities. Its median loopback response was **11.414 ms** for warmed, uncached coordinates and **1.973 ms** for cached repeats.
 
 | Domestic serving artifact | Size |
 | --- | ---: |
 | `borewell_latest_index.parquet` | 1.656056 MB |
 | `cpcb_river_latest.parquet` | 0.107246 MB |
-| `domestic_water_suite.joblib` | 3.739219 MB |
-| `domestic_water_metrics.json` | 0.026176 MB |
+| `domestic_water_suite.joblib` | 5.065127 MB |
+| `domestic_water_metrics.json` | 0.071683 MB |
 
 ## Independent free-tier deployment
 
