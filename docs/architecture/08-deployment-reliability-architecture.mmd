@@ -5,9 +5,9 @@ flowchart TB
     classDef ci fill:#e0f2fe,stroke:#0284c7,color:#0f172a,stroke-width:1.5px
     classDef rel fill:#ede9fe,stroke:#7c3aed,color:#0f172a,stroke-width:1.5px
 
-    subgraph CI["GitHub Actions CI (.github/workflows/ci.yml) — Verified Passing"]
-        CI_BE["Backend Job (Ubuntu · Python 3.12):<br/>1. build_cpcb_index.py --verify (5,149 rows)<br/>2. pytest lifecheckai/backend/tests (139 passed)<br/>3. systemd-run MemoryMax=512M MemorySwapMax=0:<br/>   check_worker_memory.py (Startup 170.4 MiB RSS,<br/>   Cgroup Peak 341.9 MiB / 512 MiB limit)"]:::ci
-        CI_FE["Frontend Job (Ubuntu · Node 22):<br/>npm ci → tsc --noEmit → vitest (36 passed)<br/>→ eslint (0 errors) → next build (11 routes)"]:::ci
+    subgraph CI["GitHub Actions CI (.github/workflows/ci.yml) — Verified Locally & in CI"]
+        CI_BE["Backend Job (Ubuntu · Python 3.12):<br/>1. build_cpcb_index.py --verify (6,813 rows)<br/>2. pytest lifecheckai/backend/tests (152 passed)<br/>3. systemd-run MemoryMax=512M MemorySwapMax=0:<br/>   check_worker_memory.py (<512 MiB budget)"]:::ci
+        CI_FE["Frontend Job (Ubuntu · Node 22):<br/>npm ci → tsc --noEmit → vitest (37 passed)<br/>→ eslint (0 errors) → next build (11 routes)"]:::ci
     end
 
     subgraph HOST["Hosting & Runtime Infrastructure"]
@@ -19,7 +19,7 @@ flowchart TB
     end
 
     subgraph RESILIENCE["Memory Optimization, Caching & Failure Recovery"]
-        MEM["Memory Discipline (512 MiB Budget):<br/>• Deferred imports for sklearn, lightgbm, google.genai<br/>• Single-threaded PyArrow reads (use_threads=False)<br/>• Shared CPCB DataFrame lock + Zstd Parquet<br/>• Zero station/model loading at Uvicorn boot"]:::rel
+        MEM["Memory Discipline (512 MiB Budget):<br/>• Deferred imports for sklearn, lightgbm, google.genai<br/>• Single-threaded PyArrow reads (use_threads=False)<br/>• Offline geophysical extraction (0 runtime rasters)<br/>• Zero station/model loading at Uvicorn boot"]:::rel
 
         CACHES["Multi-Tier In-Process Caching:<br/>• Safety snapshots: TTLCache(256, 300s)<br/>• Air quality: TTLCache(256, 300s) + shared TLS ctx<br/>• Domestic water: TTLCache(512, 24h) + 32 striped locks<br/>• Geocoding: TTLCache(1024, 1h) · FIRMS: 30m · SACHET: 10m"]:::rel
 

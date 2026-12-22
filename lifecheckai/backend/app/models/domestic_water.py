@@ -1,4 +1,4 @@
-﻿from datetime import date
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -77,8 +77,8 @@ class ParameterForecast(ResponseModel):
     p10: float | None = None
     p90: float | None = None
     shap_drivers: list[ShapDriver] = Field(default_factory=list)
-    uncertainty_method: Literal["split_cqr", "empirical_residual"] | None = None
-    forecast_regime: Literal["monitored_residual", "spatial_rfsi", "persistence_fallback", "legacy_v2"] | None = None
+    uncertainty_method: Literal["split_cqr", "empirical_residual", "mondrian_conformal"] | None = None
+    forecast_regime: Literal["monitored_residual", "spatial_rfsi", "persistence_fallback", "legacy_v2", "geophysical_v4"] | None = None
 
 
 class ExceedanceProbability(ResponseModel):
@@ -129,6 +129,67 @@ class SurfaceRiverContext(ResponseModel):
     fecal_coliform_max_mpn_per_100_ml: float | None
 
 
+class CgwbHotspotSummary(ResponseModel):
+    parameter: Literal["nitrate", "fluoride", "arsenic_ug_l", "uranium_ug_l", "iron", "manganese", "lead", "ec"]
+    bis_threshold: float
+    unit: str
+    wells_within_25km: int = Field(ge=1)
+    nearest_distance_km: float = Field(ge=0)
+    nearest_location: str
+    nearest_district: str
+    nearest_value: float
+    max_value_within_25km: float
+    sample_season: Literal["Pre-Monsoon 2024"] = "Pre-Monsoon 2024"
+    source_report: Literal["CGWB Annual Ground Water Quality Report 2025 (Annexures)"] = (
+        "CGWB Annual Ground Water Quality Report 2025 (Annexures)"
+    )
+
+
+class RegionalScreeningRisk(ResponseModel):
+    parameter: Literal["nitrate", "fluoride", "uranium_ug_l", "arsenic_ug_l"]
+    label: str
+    threshold: float
+    unit: str
+    screening_probability: float = Field(ge=0, le=1)
+    risk_band: Literal["low", "moderate", "elevated"]
+    district_cv_roc_auc: float
+    top_drivers: list[str] = Field(default_factory=list)
+    method_note: str = (
+        "Spatial hydrogeological screening (SoilGrids, WorldClim, Coastline, IMD rainfall, NAQUIM aquifer, IN-GRES) "
+        "calibrated against CGWB 2025 hotspots; confirms regional risk prior only, not a household tap test."
+    )
+
+
+class IngresExtractionContext(ResponseModel):
+    assessment_year: int = 2025
+    state: str
+    district: str
+    match_level: Literal["district", "state_median"]
+    stage_of_extraction_pct: float | None
+    extraction_category: Literal["Safe", "Semi-Critical", "Critical", "Over-Exploited", "Saline", "Unknown"]
+    stressed_units_pct: float | None = None
+    over_exploited_units: int | None = None
+    critical_units: int | None = None
+    safe_units: int | None = None
+    total_assessment_units: int | None = None
+    source: str = "CGWB National Compilation on Dynamic Ground Water Resources of India, 2025 (IN-GRES)"
+
+
+class JjmRuralSupplyContext(ResponseModel):
+    state: str
+    financial_year: str
+    lab_samples_tested: int = Field(ge=0)
+    ftk_samples_tested: int = Field(ge=0)
+    samples_contaminated: int = Field(ge=0)
+    remedial_actions_taken: int = Field(ge=0)
+    contamination_rate_pct: float | None = None
+    remedial_coverage_pct: float | None = None
+    up_ecoli_contamination_rate_pct: float | None = None
+    up_total_coliform_contamination_rate_pct: float | None = None
+    source: str = "JJM WQMIS Parliamentary Annex (Q1859 & Q6317)"
+    scope_note: str = "State-level rural public drinking-water lab summary; does not replace a household microbial test."
+
+
 class DomesticWaterImpactResponse(ResponseModel):
     latitude: float
     longitude: float
@@ -151,6 +212,10 @@ class DomesticWaterImpactResponse(ResponseModel):
     future_outlook: UseCaseAssessments
     recommended_treatment: list[TreatmentRecommendation]
     nearby_surface_river: SurfaceRiverContext | None
+    cgwb_2025_hotspots: list[CgwbHotspotSummary] = Field(default_factory=list)
+    regional_screening_risks: dict[str, RegionalScreeningRisk] = Field(default_factory=dict)
+    ingres_extraction_context: IngresExtractionContext | None = None
+    jjm_rural_supply_context: JjmRuralSupplyContext | None = None
     drinking_standard: Literal["BIS IS 10500:2012 (Amendments 1–4, reaffirmed 2023)"] = (
         "BIS IS 10500:2012 (Amendments 1–4, reaffirmed 2023)"
     )

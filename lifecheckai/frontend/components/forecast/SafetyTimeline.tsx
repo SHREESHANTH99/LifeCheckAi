@@ -42,7 +42,11 @@ export function SafetyTimeline({ currentData }: { currentData: SafetyData }) {
           {forecast && (
             <p className="mt-1 text-xs text-text-secondary">
               Open-Meteo and Copernicus CAMS · {forecast.timezone}
-              {forecast.bias_corrected ? " · PM₂.₅ bias correction applied" : ""}
+              {forecast.bias_corrected
+                ? forecast.correction_scope === "pan_india"
+                  ? " · Pan-India PM₂.₅ bias correction applied"
+                  : " · PM₂.₅ bias correction applied"
+                : ""}
             </p>
           )}
         </div>

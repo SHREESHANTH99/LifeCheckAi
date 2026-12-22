@@ -6,10 +6,18 @@ const confidenceStyles = {
   medium: "border-warning/35 bg-warning/10 text-warning",
   low: "border-warning/35 bg-warning/10 text-warning",
 };
+const extractionStyles: Record<string, string> = {
+  Safe: "border-safe/35 bg-safe/10 text-safe",
+  "Semi-Critical": "border-warning/35 bg-warning/10 text-warning",
+  Critical: "border-danger/35 bg-danger/10 text-danger",
+  "Over-Exploited": "border-danger/35 bg-danger/10 text-danger",
+  Saline: "border-warning/35 bg-warning/10 text-warning",
+  Unknown: "border-border-default bg-bg-secondary text-text-secondary",
+};
 const distance = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
 
 export function DomesticWaterProvenance({ report }: { report: DomesticWater }) {
-  const { station, hydrogeology: hydro } = report;
+  const { station, hydrogeology: hydro, ingres_extraction_context: ingres } = report;
   const slope = hydro.gwl_depletion_slope_m_per_yr;
   const aquifers = [...new Set([hydro.aquifer_pas_name, hydro.aquifer_mas_name].filter(Boolean))];
 
@@ -67,24 +75,55 @@ export function DomesticWaterProvenance({ report }: { report: DomesticWater }) {
         </div>
       </dl>
 
-      {hydro.rainfall_departure_pct != null && (
-        <div className="rounded-xl border border-border-default bg-bg-secondary/45 px-4 py-3 text-sm tabular-nums">
-          <p className="text-xs font-semibold uppercase tracking-wider text-text-secondary">Seasonal Recharge Context</p>
-          <p className="mt-1 text-text-primary">
-            IMD rainfall departure{" "}
-            <span className="font-mono font-semibold">
-              {hydro.rainfall_departure_pct > 0 ? "+" : ""}
-              {readingNumber(hydro.rainfall_departure_pct)}%
-            </span>
-            {hydro.rainfall_as_of ? (
-              <span className="text-text-secondary">
-                {" "}
-                as of <time dateTime={hydro.rainfall_as_of}>{displayDate(hydro.rainfall_as_of)}</time>
-              </span>
-            ) : (
-              " · Date unavailable"
-            )}
-          </p>
+      {(hydro.rainfall_departure_pct != null || ingres) && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {hydro.rainfall_departure_pct != null && (
+            <div className="rounded-xl border border-border-default bg-bg-secondary/45 px-4 py-3 text-sm tabular-nums">
+              <p className="text-xs font-semibold uppercase tracking-wider text-text-secondary">Seasonal Recharge Context</p>
+              <p className="mt-1 text-text-primary">
+                IMD rainfall departure{" "}
+                <span className="font-mono font-semibold">
+                  {hydro.rainfall_departure_pct > 0 ? "+" : ""}
+                  {readingNumber(hydro.rainfall_departure_pct)}%
+                </span>
+                {hydro.rainfall_as_of ? (
+                  <span className="text-text-secondary">
+                    {" "}
+                    as of <time dateTime={hydro.rainfall_as_of}>{displayDate(hydro.rainfall_as_of)}</time>
+                  </span>
+                ) : (
+                  " · Date unavailable"
+                )}
+              </p>
+            </div>
+          )}
+
+          {ingres && (
+            <div className="rounded-xl border border-border-default bg-bg-secondary/45 px-4 py-3 text-sm tabular-nums">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
+                  IN-GRES {ingres.assessment_year} Extraction Stage
+                </p>
+                <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${extractionStyles[ingres.extraction_category] ?? extractionStyles.Unknown}`}>
+                  {ingres.extraction_category}
+                </span>
+              </div>
+              <p className="mt-1 text-text-primary">
+                {ingres.stage_of_extraction_pct != null ? (
+                  <span className="font-mono font-semibold">{readingNumber(ingres.stage_of_extraction_pct)}%</span>
+                ) : (
+                  "Stage unavailable"
+                )}{" "}
+                <span className="text-text-secondary">
+                  · {ingres.district}
+                  {ingres.match_level === "state_median" ? " (state median)" : ""}
+                  {ingres.total_assessment_units
+                    ? ` · ${(ingres.over_exploited_units ?? 0) + (ingres.critical_units ?? 0)}/${ingres.total_assessment_units} stressed units`
+                    : ""}
+                </span>
+              </p>
+            </div>
+          )}
         </div>
       )}
 

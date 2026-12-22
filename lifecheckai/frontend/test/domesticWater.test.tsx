@@ -1,4 +1,4 @@
-﻿import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DomesticWaterExperience } from "@/components/water/DomesticWaterExperience";
 import { domesticWaterSchema, getDomesticWater, type DomesticAssessment, type DomesticWater } from "@/lib/api/domesticWater";
@@ -170,6 +170,59 @@ describe("domestic borewell conditions", () => {
     await act(async () => complete.get("Delhi")?.(Response.json(report("Delhi"))));
     expect(screen.queryByRole("heading", { name: "Delhi" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Jaipur" })).toBeVisible();
+  });
+
+  it("renders Phase 2 and Phase 3 hotspots, geogenic screening, IN-GRES, JJM, and Mondrian conformal fields", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      ...report("Lucknow"),
+      forecasts: {
+        ...report("Lucknow").forecasts,
+        chloride: {
+          forecast_method: "lightgbm_1yr", forecast_year: 2027, value: 85, unit: "mg/L", p10: 40, p90: 145,
+          forecast_note: "Geophysical v4 with Mondrian conformal interval.",
+          forecast_regime: "geophysical_v4", uncertainty_method: "mondrian_conformal",
+          shap_drivers: [{ feature: "coast_distance_km", impact: -0.18, direction: "decreases_estimate", scale: "log1p" }],
+        },
+      },
+      cgwb_2025_hotspots: [{
+        parameter: "nitrate", bis_threshold: 45, unit: "mg/L", wells_within_25km: 3,
+        nearest_distance_km: 6.4, nearest_location: "Alambagh", nearest_district: "Lucknow",
+        nearest_value: 68, max_value_within_25km: 92, sample_season: "Pre-Monsoon 2024",
+        source_report: "CGWB Annual Ground Water Quality Report 2025 (Annexures)",
+      }],
+      regional_screening_risks: {
+        nitrate_gt_45: {
+          parameter: "nitrate", label: "Nitrate > 45 mg/L", threshold: 45, unit: "mg/L",
+          screening_probability: 0.62, risk_band: "elevated", district_cv_roc_auc: 0.7808,
+          top_drivers: ["bio15_precip_seasonality", "ingres_stage_of_extraction_pct"],
+          method_note: "Regional screening only.",
+        },
+      },
+      ingres_extraction_context: {
+        assessment_year: 2025, state: "Uttar Pradesh", district: "Lucknow", match_level: "district",
+        stage_of_extraction_pct: 68.11, extraction_category: "Safe", stressed_units_pct: 12.5,
+        over_exploited_units: 1, critical_units: 0, safe_units: 7, total_assessment_units: 8,
+        source: "CGWB National Compilation on Dynamic Ground Water Resources of India, 2025 (IN-GRES)",
+      },
+      jjm_rural_supply_context: {
+        state: "Uttar Pradesh", financial_year: "2024-25", lab_samples_tested: 781097,
+        ftk_samples_tested: 120000, samples_contaminated: 2406, remedial_actions_taken: 2300,
+        contamination_rate_pct: 0.308, remedial_coverage_pct: 95.6,
+        up_ecoli_contamination_rate_pct: 0.438, up_total_coliform_contamination_rate_pct: 0.618,
+        source: "JJM WQMIS Parliamentary Annex (Q1859 & Q6317)",
+        scope_note: "State-level rural public drinking-water lab summary; does not replace a household microbial test.",
+      },
+    })));
+    render(<DomesticWaterExperience initialCity="Lucknow" />);
+    await screen.findByRole("heading", { name: "Lucknow" });
+    expect(screen.getByText(/IN-GRES 2025 Extraction Stage/)).toBeVisible();
+    expect(screen.getByText("68.11%")).toBeVisible();
+    const screening = screen.getByRole("region", { name: "Regional geogenic screening risk" });
+    expect(within(screening).getByText("Nitrate > 45 mg/L")).toBeVisible();
+    expect(within(screening).getByText("62%")).toBeVisible();
+    expect(screen.getByRole("region", { name: "Verified CGWB 2025 exceedances within 25 km" })).toHaveTextContent("Alambagh");
+    expect(screen.getByRole("complementary", { name: /Rural public supply context/ })).toHaveTextContent("E. coli 0.438%");
+    expect(within(screen.getByRole("table")).getByText(/Mondrian Conformal/)).toBeVisible();
   });
 
   it("round-trips coordinate queries and rejects undeclared response fields", async () => {

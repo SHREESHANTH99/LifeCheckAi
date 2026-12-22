@@ -130,20 +130,6 @@ h1, h2, h3, .heading {
   padding: 1.25rem;
 }
 
-.glass {
-  background: var(--color-bg-card);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-default);
-  box-shadow: var(--shadow-card);
-  transition: border-color 0.2s ease-out, background-color 0.2s ease-out;
-}
-
-.glass:hover {
-  border-color: var(--color-border-light);
-}
-
 @layer utilities {
   .interactive-base {
     @apply transition-all duration-200 ease-out hover:border-border-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary/40;
@@ -196,17 +182,6 @@ h1, h2, h3, .heading {
 .btn-primary:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.btn-danger {
-  background-color: color-mix(in srgb, var(--color-danger) 14%, transparent);
-  color: var(--color-danger);
-  border: 1px solid color-mix(in srgb, var(--color-danger) 35%, transparent);
-  border-radius: var(--radius-btn);
-  padding: 0.55rem 1.25rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  transition: background-color 0.15s ease-out;
 }
 
 /* ─── Leaflet Popup Theme Integration ─── */

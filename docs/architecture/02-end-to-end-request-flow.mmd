@@ -8,9 +8,9 @@ flowchart LR
 
     U["User Action<br/>Search City / PIN / Lat-Lon<br/>or Ask Question"]:::ui
 
-    subgraph FE["Frontend (Next.js 16 + TanStack Query + Zod)"]
+    subgraph FE["Frontend (Next.js 16 + TanStack Query + Strict Zod)"]
         F1["SearchBar / Page Route<br/>/, /dashboard, /water, /map, /alerts, /chat"]:::ui
-        F2["Zod Validation & UI State<br/>(lib/api/schemas/*.ts)"]:::ui
+        F2["Zod Validation & UI State<br/>(lib/api/domesticWater.ts & schemas/*.ts)"]:::ui
     end
 
     subgraph GEO["Location Resolution (maps_service.py)"]
@@ -22,14 +22,14 @@ flowchart LR
     subgraph FLOW_SAFETY["Path A: Outdoor Conditions & Forecast"]
         S1["GET /api/check-safety<br/>_snapshots TTLCache (300s)"]:::api
         S2["ThreadPoolExecutor (12 workers):<br/>OpenAQ v3 (25km) → CAMS Fallback<br/>Open-Meteo Weather · Pollen=None"]:::ext
-        S3["GET /api/forecast<br/>Open-Meteo 48h + aqi_bias_model<br/>(if within 25km of 4 metro stations)"]:::ml
+        S3["GET /api/forecast<br/>Open-Meteo 48h + aqi_bias_model v2<br/>(Pan-India 24-feature LightGBM)"]:::ml
         S4["CPCB NAQI + Risk Rules<br/>+ Safe 2h Window + Redis Save"]:::svc
     end
 
     subgraph FLOW_WATER["Path B: Domestic Borewell Impact"]
         W1["GET /api/water/domestic-impact<br/>_impact_cache (24h, 32 striped locks)"]:::api
-        W2["BallTree Haversine Lookup<br/>5 nearest CGWB wells + CPCB river (≤25km)"]:::svc
-        W3["domestic_water_suite.joblib<br/>Gated 1-Yr Forecasts + Isotonic P(exceed)<br/>+ TreeSHAP Drivers"]:::ml
+        W2["BallTree Haversine Lookups:<br/>20,127 CGWB wells · 3,840 CGWB 2025 hotspots<br/>CPCB river (≤25km) · IN-GRES (745) · JJM (34)"]:::svc
+        W3["domestic_water_suite + v4_suite:<br/>Geophysical v4 + v3 pH · Mondrian Cl<br/>Calibrated BIS P · Geogenic Screening (4)"]:::ml
         W4["BIS IS 10500:2012 Rules<br/>Drinking, Bathing, Laundry, Appliances<br/>+ Treatment Priorities"]:::svc
     end
 

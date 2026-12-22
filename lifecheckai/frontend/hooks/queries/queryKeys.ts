@@ -1,11 +1,8 @@
 export const safetyKeys = {
   all: ["safety"] as const,
-  cities: () => [...safetyKeys.all, "cities"] as const,
-  liveCities: () => [...safetyKeys.cities(), "live"] as const,
   city: (city: string) => [...safetyKeys.all, "city", city.trim().toLowerCase()] as const,
   coordinates: (lat: number, lon: number) =>
     [...safetyKeys.all, "coordinates", Number(lat.toFixed(4)), Number(lon.toFixed(4))] as const,
-  suggestions: (q: string) => [...safetyKeys.all, "suggestions", q.trim().toLowerCase()] as const,
 };
 
 export const waterKeys = {

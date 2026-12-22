@@ -6,27 +6,27 @@ flowchart TB
     classDef rule fill:#fef3c7,stroke:#d97706,color:#0f172a,stroke-width:1.5px
     classDef ui fill:#ecfeff,stroke:#0e7490,color:#0f172a,stroke-width:1.5px
 
-    subgraph ST1["Stage 1: Request Resolution & Spatial Borewell / River Indexing"]
+    subgraph ST1["Stage 1: Request Resolution & Spatial Borewell / Hotspot / Context Indexing"]
         direction LR
         REQ["GET /api/water/domestic-impact<br/>city / PIN / lat & lon (India bbox)<br/>24h TTLCache (512 · 32 striped locks)"]:::input
         LOC["Location Resolution (maps_service.py)<br/>Coords → Open-Meteo → 19,312 PINs<br/>→ 20,127 CGWB Gazetteer"]:::geo
-        BALL["BallTree Haversine Lookups:<br/>20,127 CGWB Borewells (k=5)<br/>Sparse measured trees (TH, TDS, Fe)<br/>CPCB 2024 River Tree (1,499 · ≤25 km)"]:::geo
+        BALL["BallTree & Context Lookups:<br/>20,127 CGWB Wells (94 cols · k=5)<br/>3,840 CGWB 2025 Hotspots (≤25 km)<br/>1,499 CPCB Rivers · IN-GRES (745) · JJM (34)"]:::geo
         REQ --> LOC --> BALL
     end
 
-    subgraph ST2["Stage 2: Spatial Confidence, Observed IDW & Layer 1 ML Forecasting"]
+    subgraph ST2["Stage 2: Spatial Confidence, Observed IDW & Layer 1 ML v4 Forecasting"]
         direction LR
         CONF{"Spatial Confidence:<br/>≤10 km → high (local)<br/>10–25 km → medium (nearby)<br/>&gt;25 km → low (regional fallback)"}:::rule
-        OBS["Observed Chemistry (IDW ≤30 km;<br/>≤15 km for Iron) + NAQUIM Aquifer<br/>+ GWL Depth/Slope + IMD 2026 Rain"]:::geo
-        FORE["Layer 1 ML Forecasts:<br/>v3 pH · v2 TH/TDS/Cl/SO4/Fe (≤15km)<br/>Alkalinity / &gt;25 km → persistence<br/>Isotonic P(TDS&gt;500, Cl&gt;250) ≤25 km<br/>p10–p90 Bands + TreeSHAP (TH & TDS)"]:::ml
+        OBS["Observed Chemistry (IDW ≤30 km;<br/>≤15 km Iron) + NAQUIM Aquifer + GWL<br/>+ IMD 0.25° 2009–2025 Rain (100%)<br/>+ IN-GRES 2025 Extraction Stage"]:::geo
+        FORE["Layer 1 ML v4 Forecasts & Screening:<br/>v4 TH/TDS/Cl/SO4 · v3 pH · v2 Fe (≤15km)<br/>Mondrian Conformal Cl · Empirical Bands<br/>Calibrated BIS P (TDS>500, Cl>250)<br/>Spatial Screening: U, As, F, NO3 (0 lat/lon)"]:::ml
         CONF --> OBS --> FORE
     end
 
-    subgraph ST3["Stage 3: Layer 2 BIS Rules, Honesty Disclosure & Frontend Rendering"]
+    subgraph ST3["Stage 3: Layer 2 BIS Rules, Context Cards & Strict-Zod Frontend Rendering"]
         direction LR
         RULES["Deterministic Rules (Current & 1-Yr):<br/>1. Drinking: BIS IS 10500:2012 (Amd 1–4)<br/>2. Bathing: Hardness bands, pH, Iron<br/>3. Laundry: Iron stain (&gt;0.3/1.0), TDS<br/>4. Appliances: Scale + Cl/pH corrosion"]:::rule
-        GAPS["Untested Disclosure & Treatment:<br/>untested_critical_params: Nitrate, F,<br/>E. coli, Total Coliform · River separate<br/>P1: RO or UV+UF · Iron / Softener"]:::rule
-        RESP["/water (DomesticWaterExperience.tsx)<br/>Provenance · 4 Household Tabs · Meters<br/>Treatment · Chemistry · SHAP · River"]:::ui
+        GAPS["Honest Disclosure & Treatment:<br/>untested_critical_params: Nitrate, F,<br/>E. coli, Coliform · JJM & River separate<br/>P1: RO or UV+UF · Iron / Softener"]:::rule
+        RESP["/water (DomesticWaterExperience.tsx)<br/>Strict Zod · Provenance + IN-GRES · 4 Tabs<br/>BIS & Geogenic Screening · Hotspots · JJM · River"]:::ui
         RULES --> GAPS --> RESP
     end
 

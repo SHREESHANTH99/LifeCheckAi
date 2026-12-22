@@ -1,5 +1,5 @@
 import type { DomesticParameter, DomesticWater } from "@/lib/api/domesticWater";
-import { parameterLabels, readingNumber, showReading } from "./domesticWaterDisplay";
+import { formatFeatureLabel, parameterLabels, readingNumber, showReading } from "./domesticWaterDisplay";
 
 const limits: Record<DomesticParameter, string> = {
   ph: "6.5–8.5",
@@ -31,13 +31,10 @@ const basisNames = {
   unavailable: "Unavailable",
 };
 
-const features: Record<string, string> = {
-  lat: "Latitude", lon: "Longitude", aquifer_pas_code: "Principal aquifer",
-  aquifer_mas_name: "Major aquifer", state: "State", month: "Month", is_post_monsoon: "Post-monsoon season",
-  latest_gwl_m: "Latest water-table depth", gwl_depletion_slope_m_per_yr: "Water-table trend",
-  lag1_val: "Most recent earlier annual reading", lag2_val: "Second-most-recent annual reading",
-  yoy_delta: "Historical year-over-year change", years_since_lag1: "Years since the previous reading",
-  lag1_ec: "Earlier electrical conductivity", lag1_ph: "Earlier pH", idw5_other_stations: "Nearby station readings",
+const uncertaintyNames = {
+  mondrian_conformal: "Mondrian Conformal",
+  split_cqr: "Split-CQR",
+  empirical_residual: "Empirical",
 };
 
 export function DomesticWaterChemistry({ report }: { report: DomesticWater }) {
@@ -93,6 +90,7 @@ export function DomesticWaterChemistry({ report }: { report: DomesticWater }) {
                     {hasRange && (
                       <span className="mt-0.5 block whitespace-nowrap text-xs text-text-secondary">
                         [{readingNumber(forecast.p10!)}–{readingNumber(forecast.p90!)}] · {forecast.forecast_year}
+                        {forecast.uncertainty_method ? ` · ${uncertaintyNames[forecast.uncertainty_method]}` : ""}
                       </span>
                     )}
                   </td>
@@ -120,7 +118,7 @@ export function DomesticWaterChemistry({ report }: { report: DomesticWater }) {
                   <ul className="mt-1 space-y-1 text-sm text-text-secondary">
                     {drivers.map(driver => (
                       <li key={driver.feature} className="break-words">
-                        {features[driver.feature] ?? driver.feature.replaceAll("_", " ")} ·{" "}
+                        {formatFeatureLabel(driver.feature)} ·{" "}
                         {driver.direction === "increases_estimate" ? "Raises estimate" : "Lowers estimate"}{" "}
                         <span className="tabular-nums">({driver.impact > 0 ? "+" : ""}{driver.impact.toFixed(3)})</span>
                       </li>

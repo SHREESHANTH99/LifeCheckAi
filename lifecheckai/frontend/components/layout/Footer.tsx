@@ -10,7 +10,7 @@ export function Footer() {
             <LogoMark size={18} className="text-accent-primary" /> LifeCheck AI
           </span>
           <span aria-hidden="true" className="text-border-light">·</span>
-          <span>Data: OpenAQ, Open-Meteo / CAMS, CGWB, CPCB, NASA FIRMS, NDMA SACHET</span>
+          <span>Data: OpenAQ, Open-Meteo / CAMS, CGWB, CPCB, IMD, IN-GRES, JJM WQMIS, NASA FIRMS, NDMA SACHET</span>
         </div>
         <div className="flex flex-wrap items-center gap-4">
           <Link href="/dashboard" className="transition-colors hover:text-text-primary">Conditions</Link>

@@ -1,4 +1,4 @@
-﻿import { z } from "zod";
+import { z } from "zod";
 import { apiClient } from "@/lib/api/client";
 
 const parameter = z.enum([
@@ -77,8 +77,10 @@ export const domesticWaterSchema = z.strictObject({
     unit,
     p10: numberOrNull,
     p90: numberOrNull,
-    forecast_regime: z.enum(["monitored_residual", "spatial_rfsi", "persistence_fallback", "legacy_v2"]).nullable().optional(),
-    uncertainty_method: z.enum(["split_cqr", "empirical_residual"]).nullable().optional(),
+    forecast_regime: z.enum([
+      "monitored_residual", "spatial_rfsi", "persistence_fallback", "legacy_v2", "geophysical_v4",
+    ]).nullable().optional(),
+    uncertainty_method: z.enum(["split_cqr", "empirical_residual", "mondrian_conformal"]).nullable().optional(),
     shap_drivers: z.array(z.strictObject({
       feature: z.string(),
       impact: z.number(),
@@ -119,6 +121,58 @@ export const domesticWaterSchema = z.strictObject({
     fecal_coliform_min_mpn_per_100_ml: numberOrNull,
     fecal_coliform_max_mpn_per_100_ml: numberOrNull,
   }).nullable(),
+  cgwb_2025_hotspots: z.array(z.strictObject({
+    parameter: z.enum(["nitrate", "fluoride", "arsenic_ug_l", "uranium_ug_l", "iron", "manganese", "lead", "ec"]),
+    bis_threshold: z.number(),
+    unit: z.string(),
+    wells_within_25km: z.int().min(1),
+    nearest_distance_km: z.number().min(0),
+    nearest_location: z.string(),
+    nearest_district: z.string(),
+    nearest_value: z.number(),
+    max_value_within_25km: z.number(),
+    sample_season: z.literal("Pre-Monsoon 2024"),
+    source_report: z.literal("CGWB Annual Ground Water Quality Report 2025 (Annexures)"),
+  })).optional(),
+  regional_screening_risks: z.record(z.string(), z.strictObject({
+    parameter: z.enum(["nitrate", "fluoride", "uranium_ug_l", "arsenic_ug_l"]),
+    label: z.string(),
+    threshold: z.number(),
+    unit: z.string(),
+    screening_probability: z.number().min(0).max(1),
+    risk_band: z.enum(["low", "moderate", "elevated"]),
+    district_cv_roc_auc: z.number(),
+    top_drivers: z.array(z.string()),
+    method_note: z.string(),
+  })).optional(),
+  ingres_extraction_context: z.strictObject({
+    assessment_year: z.int(),
+    state: z.string(),
+    district: z.string(),
+    match_level: z.enum(["district", "state_median"]),
+    stage_of_extraction_pct: numberOrNull,
+    extraction_category: z.enum(["Safe", "Semi-Critical", "Critical", "Over-Exploited", "Saline", "Unknown"]),
+    stressed_units_pct: numberOrNull.optional(),
+    over_exploited_units: z.int().nullable().optional(),
+    critical_units: z.int().nullable().optional(),
+    safe_units: z.int().nullable().optional(),
+    total_assessment_units: z.int().nullable().optional(),
+    source: z.string(),
+  }).nullable().optional(),
+  jjm_rural_supply_context: z.strictObject({
+    state: z.string(),
+    financial_year: z.string(),
+    lab_samples_tested: z.int().min(0),
+    ftk_samples_tested: z.int().min(0),
+    samples_contaminated: z.int().min(0),
+    remedial_actions_taken: z.int().min(0),
+    contamination_rate_pct: numberOrNull.optional(),
+    remedial_coverage_pct: numberOrNull.optional(),
+    up_ecoli_contamination_rate_pct: numberOrNull.optional(),
+    up_total_coliform_contamination_rate_pct: numberOrNull.optional(),
+    source: z.string(),
+    scope_note: z.string(),
+  }).nullable().optional(),
   drinking_standard: z.literal("BIS IS 10500:2012 (Amendments 1–4, reaffirmed 2023)"),
   notes: z.array(z.string()),
 });

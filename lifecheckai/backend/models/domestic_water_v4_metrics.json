@@ -1,0 +1,240 @@
+{
+  "model_version": "domestic-water-geophys-v4",
+  "trained_at": "2026-12-22T10:08:15.337284+00:00",
+  "artifact_bytes": 2405543,
+  "artifact_sha256": "296342cd9e455c5db2060f3a918f519ffe277dd5a3ca7225c3db2ee7a4dd1d20",
+  "geophys_core_features": [
+    "coast_distance_km",
+    "soil_ph_sub",
+    "soil_clay_g_kg",
+    "soil_sand_g_kg",
+    "soil_soc_dg_kg",
+    "soil_cec_mmol_kg",
+    "elevation_m",
+    "terrain_relief_25km_m",
+    "bio01_mean_temp_c",
+    "bio04_temp_seasonality",
+    "bio15_precip_seasonality",
+    "aridity_demartonne",
+    "imd_aridity_demartonne"
+  ],
+  "screening_features": [
+    "aquifer_pas_code",
+    "latest_gwl_m",
+    "gwl_depletion_slope_m_per_yr",
+    "ingres_stage_of_extraction_pct",
+    "ingres_stressed_units_pct",
+    "coast_distance_km",
+    "is_coastal_50km",
+    "soil_ph_top",
+    "soil_ph_sub",
+    "soil_clay_g_kg",
+    "soil_sand_g_kg",
+    "soil_silt_g_kg",
+    "soil_soc_dg_kg",
+    "soil_cec_mmol_kg",
+    "soil_bdod_cg_cm3",
+    "soil_nitrogen_cg_kg",
+    "elevation_m",
+    "terrain_relief_25km_m",
+    "local_slope_m_per_km",
+    "bio01_mean_temp_c",
+    "bio04_temp_seasonality",
+    "bio05_max_temp_warmest_c",
+    "bio12_annual_precip_mm",
+    "bio15_precip_seasonality",
+    "bio18_warmest_qtr_precip_mm",
+    "aridity_demartonne",
+    "imd_clim_annual_rain_mm",
+    "imd_clim_monsoon_rain_mm",
+    "imd_aridity_demartonne"
+  ],
+  "point_models": {
+    "hardness": {
+      "base_temporal_mae": 135.571,
+      "v4_temporal_mae": 133.5218,
+      "temporal_delta_pct": -1.51,
+      "base_spatial_mae": 144.5113,
+      "v4_spatial_mae": 141.2835,
+      "spatial_delta_pct": -2.23,
+      "base_spatial_log_r2": 0.1203,
+      "v4_spatial_log_r2": 0.4447,
+      "mondrian_conformal": {
+        "coverage": 0.9456,
+        "median_width": 727.789,
+        "v2_median_width": 391.171,
+        "width_change_pct": 86.05
+      },
+      "uncertainty_method": "empirical_residual",
+      "train_all_rows": 92162
+    },
+    "tds": {
+      "base_temporal_mae": 520.812,
+      "v4_temporal_mae": 508.5209,
+      "temporal_delta_pct": -2.36,
+      "base_spatial_mae": 540.2811,
+      "v4_spatial_mae": 517.9531,
+      "spatial_delta_pct": -4.13,
+      "base_spatial_log_r2": 0.0284,
+      "v4_spatial_log_r2": 0.2648,
+      "mondrian_conformal": {
+        "coverage": 0.8694,
+        "median_width": 1854.518,
+        "v2_median_width": 1296.28,
+        "width_change_pct": 43.06
+      },
+      "uncertainty_method": "empirical_residual",
+      "train_all_rows": 23490
+    },
+    "chloride": {
+      "base_temporal_mae": 118.2288,
+      "v4_temporal_mae": 116.7526,
+      "temporal_delta_pct": -1.25,
+      "base_spatial_mae": 123.605,
+      "v4_spatial_mae": 121.0709,
+      "spatial_delta_pct": -2.05,
+      "base_spatial_log_r2": 0.0916,
+      "v4_spatial_log_r2": 0.4276,
+      "mondrian_conformal": {
+        "coverage": 0.825,
+        "median_width": 179.478,
+        "v2_median_width": 187.992,
+        "width_change_pct": -4.53
+      },
+      "uncertainty_method": "mondrian_conformal",
+      "train_all_rows": 104729
+    },
+    "sulphate": {
+      "base_temporal_mae": 64.4663,
+      "v4_temporal_mae": 63.5872,
+      "temporal_delta_pct": -1.36,
+      "base_spatial_mae": 64.7894,
+      "v4_spatial_mae": 63.3047,
+      "spatial_delta_pct": -2.29,
+      "base_spatial_log_r2": 0.0633,
+      "v4_spatial_log_r2": 0.2565,
+      "mondrian_conformal": {
+        "coverage": 0.8702,
+        "median_width": 185.056,
+        "v2_median_width": 101.286,
+        "width_change_pct": 82.71
+      },
+      "uncertainty_method": "empirical_residual",
+      "train_all_rows": 81406
+    }
+  },
+  "bis_classifiers": {
+    "hardness_gt_200": {
+      "label": "Hardness > 200 mg/L",
+      "threshold_mg_l": 200.0,
+      "calibrator": "platt_2019_2021",
+      "temporal": {
+        "roc_auc": 0.8398,
+        "pr_auc": 0.8929,
+        "brier": 0.1629,
+        "ece": 0.112
+      },
+      "spatial": {
+        "roc_auc": 0.8247,
+        "pr_auc": 0.8764,
+        "brier": 0.1668,
+        "ece": 0.1041
+      },
+      "promoted": false
+    },
+    "tds_gt_500": {
+      "label": "TDS > 500 mg/L",
+      "threshold_mg_l": 500.0,
+      "calibrator": "platt_2019_2021",
+      "temporal": {
+        "roc_auc": 0.8128,
+        "pr_auc": 0.855,
+        "brier": 0.2269,
+        "ece": 0.0421
+      },
+      "spatial": {
+        "roc_auc": 0.7118,
+        "pr_auc": 0.7665,
+        "brier": 0.2297,
+        "ece": 0.0424
+      },
+      "promoted": true
+    },
+    "chloride_gt_250": {
+      "label": "Chloride > 250 mg/L",
+      "threshold_mg_l": 250.0,
+      "calibrator": "platt_2019_2021",
+      "temporal": {
+        "roc_auc": 0.885,
+        "pr_auc": 0.5928,
+        "brier": 0.089,
+        "ece": 0.0375
+      },
+      "spatial": {
+        "roc_auc": 0.8551,
+        "pr_auc": 0.544,
+        "brier": 0.0962,
+        "ece": 0.0382
+      },
+      "promoted": true
+    }
+  },
+  "regional_screening": {
+    "nitrate_gt_45": {
+      "label": "Nitrate > 45 mg/L",
+      "positive_wells_10km": 4525,
+      "background_wells_20km": 10901,
+      "district_cv_roc_auc": 0.7808,
+      "district_cv_pr_auc": 0.5845,
+      "district_cv_ece": 0.0151,
+      "top_drivers": [
+        "bio15_precip_seasonality",
+        "ingres_stage_of_extraction_pct",
+        "bio01_mean_temp_c",
+        "bio04_temp_seasonality"
+      ]
+    },
+    "fluoride_gt_1_5": {
+      "label": "Fluoride > 1.5 mg/L",
+      "positive_wells_10km": 1248,
+      "background_wells_20km": 17175,
+      "district_cv_roc_auc": 0.8019,
+      "district_cv_pr_auc": 0.4176,
+      "district_cv_ece": 0.0103,
+      "top_drivers": [
+        "aridity_demartonne",
+        "aquifer_pas_code",
+        "bio01_mean_temp_c",
+        "bio05_max_temp_warmest_c"
+      ]
+    },
+    "uranium_gt_30": {
+      "label": "Uranium > 30 \u00b5g/L",
+      "positive_wells_10km": 621,
+      "background_wells_20km": 18711,
+      "district_cv_roc_auc": 0.8898,
+      "district_cv_pr_auc": 0.5937,
+      "district_cv_ece": 0.0042,
+      "top_drivers": [
+        "bio04_temp_seasonality",
+        "coast_distance_km",
+        "imd_clim_monsoon_rain_mm",
+        "aquifer_pas_code"
+      ]
+    },
+    "arsenic_gt_10": {
+      "label": "Arsenic > 10 \u00b5g/L",
+      "positive_wells_10km": 477,
+      "background_wells_20km": 19127,
+      "district_cv_roc_auc": 0.8431,
+      "district_cv_pr_auc": 0.4513,
+      "district_cv_ece": 0.005,
+      "top_drivers": [
+        "local_slope_m_per_km",
+        "terrain_relief_25km_m",
+        "soil_silt_g_kg",
+        "coast_distance_km"
+      ]
+    }
+  }
+}

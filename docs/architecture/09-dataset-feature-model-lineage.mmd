@@ -7,26 +7,26 @@ flowchart LR
     classDef ui fill:#e0f2fe,stroke:#0284c7,color:#0f172a,stroke-width:1.5px
 
     subgraph L1["1. Datasets & Live Feeds"]
-        D1["CGWB Chemical/Physical/GWL<br/>+ NAQUIM + NWIC + IMD 2026<br/>→ borewell_latest_index (20,127)"]:::ds
-        D2["CPCB River 2024 CSV<br/>→ cpcb_river_latest (1,499)"]:::ds
-        D3["CPCB 8 Annual CSVs<br/>→ cpcb_groundwater_verified_v1 (5,149)<br/>+ stations_geocoded (4,327)"]:::ds
+        D1["CGWB + NAQUIM + IMD 0.25° (2009–25)<br/>+ SoilGrids + WorldClim + Coastline<br/>→ borewell_latest_index (20,127 × 94)"]:::ds
+        D2["CGWB 2025 Hotspots (3,840) · IN-GRES (745)<br/>JJM WQMIS (34) · CPCB River 2024 (1,499)"]:::ds
+        D3["CPCB 8 Repaired CSVs (2021 quarantined)<br/>→ cpcb_groundwater_verified_v1 (6,813)<br/>+ stations_geocoded (4,327)"]:::ds
         D4["India Post 2025 PIN GeoParquet<br/>→ india_post_pin_index (19,312)"]:::ds
-        D5["OpenAQ v3 + Open-Meteo / CAMS<br/>(Live + 60-day historical)"]:::ds
+        D5["OpenAQ S3 (24 cities × 22m) +<br/>Live OpenAQ v3 + Open-Meteo / CAMS"]:::ds
         D6["NASA FIRMS (VIIRS) &<br/>NDMA SACHET / IMD RSS"]:::ds
     end
 
     subgraph L2["2. Feature Groups"]
-        F1["16 v2 Causal + v3 Spatial/Ion:<br/>coords, aquifer, prior GWL, lags,<br/>IDW(15/50/150km), ion ratios"]:::feat
+        F1["16 Causal + v3 Spatial/Ion +<br/>26 Offline Geophysical Covariates<br/>(soil, terrain, aridity, coast, IN-GRES)"]:::feat
         F2["29 CPCB Features:<br/>9 readings, 9 lag1, 9 YoY,<br/>2 causal breach rates"]:::feat
-        F3["11 AQI Bias Features:<br/>4 CAMS gases/PM, 4 weather,<br/>city_code, sin/cos IST hour"]:::feat
-        F4["Direct Non-ML Signals:<br/>PM2.5/PM10 NAQI, DO/BOD/Coliform,<br/>FRP fires, CAP alerts, PIN coords"]:::feat
+        F3["24 Pan-India AQI Features:<br/>8 CAMS aerosols/gases, 10 met/BLH,<br/>lat/lon, IST hour & DOY sin/cos"]:::feat
+        F4["Direct Non-ML Signals:<br/>PM2.5/PM10 NAQI, Hotspots, IN-GRES,<br/>JJM, Rivers, FRP fires, CAP alerts, PINs"]:::feat
     end
 
     subgraph L3["3. Models & Rule Engines"]
-        M1["domestic_water_suite.joblib<br/>v2 LGBM (6) + v3 pH +<br/>TDS/Cl Isotonic + BIS Rules"]:::mdl
-        M2["water_quality_model.joblib<br/>CPCB LGBMClassifier v6<br/>+ BIS IS 10500 Rules"]:::mdl
-        M3["aqi_bias_model.joblib<br/>PM2.5 Residual LGBM v1<br/>(≤25 km of 4 metros)"]:::mdl
-        M4["Deterministic Rules:<br/>CPCB NAQI, Safe 2h Window,<br/>Safety Guard, Geocoder"]:::mdl
+        M1["domestic_water_suite + v4_suite:<br/>v4 TH/TDS/Cl/SO4 · v3 pH · Mondrian Cl<br/>BIS P (TDS/Cl) · Screening (U/As/F/NO3)"]:::mdl
+        M2["water_quality_model.joblib<br/>CPCB LGBMClassifier v6 (CV AUC 0.872)<br/>+ BIS IS 10500 Rules"]:::mdl
+        M3["aqi_bias_model.joblib<br/>Pan-India PM2.5 Residual LGBM v2<br/>(-14.7% unseen-city MAE · 21/24)"]:::mdl
+        M4["Deterministic Rules:<br/>BIS IS 10500, CPCB NAQI,<br/>Safe 2h Window, Safety Guard, Geocoder"]:::mdl
     end
 
     subgraph L4["4. Services & API Routes"]
@@ -37,14 +37,15 @@ flowchart LR
     end
 
     subgraph L5["5. Frontend Pages"]
-        P1["/water<br/>Borewell Impact &<br/>Station Explorer"]:::ui
-        P2["/ & /dashboard<br/>Conditions, Forecast,<br/>Profile & Voice"]:::ui
+        P1["/water<br/>Borewell v4, Hotspots, Screening,<br/>IN-GRES, JJM & Station Explorer"]:::ui
+        P2["/ & /dashboard<br/>Conditions, Pan-India Forecast,<br/>Profile & Voice"]:::ui
         P3["/map & /alerts<br/>Leaflet Map, Fires,<br/>Reports & Bulletins"]:::ui
         P4["/chat<br/>Grounded SSE<br/>Assistant & Voice"]:::ui
     end
 
     D1 --> F1 --> M1 --> A1 --> P1
     D2 --> F4 --> A1
+    D2 --> F1
     D3 --> F2 --> M2 --> A2 --> P1
     D4 & D1 --> F4 --> M4 --> A3
     D5 --> F3 --> M3 --> A3 --> P2

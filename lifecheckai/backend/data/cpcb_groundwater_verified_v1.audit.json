@@ -229,7 +229,7 @@
       "ph": {
         "censored": 0,
         "inconsistent_ranges": 0,
-        "quarantined": 0
+        "quarantined": 2
       },
       "tds": {
         "censored": 0,
@@ -247,11 +247,9 @@
         "quarantined": 0
       }
     },
-    "rows": 664,
+    "rows": 1013,
     "source": "water_quality_clean_2019.csv",
-    "suspected_shift_rows": {
-      "ph_in_conductivity_suspected": 425
-    }
+    "suspected_shift_rows": {}
   },
   "2020": {
     "parameters": {
@@ -311,11 +309,9 @@
         "quarantined": 0
       }
     },
-    "rows": 172,
+    "rows": 1006,
     "source": "water_quality_clean_2020.csv",
-    "suspected_shift_rows": {
-      "tds_in_fluoride_suspected": 150
-    }
+    "suspected_shift_rows": {}
   },
   "2021": {
     "parameters": {
@@ -440,7 +436,7 @@
         "quarantined": 0
       }
     },
-    "rows": 784,
+    "rows": 1121,
     "source": "water_quality_clean_2022.csv",
     "suspected_shift_rows": {}
   },
@@ -448,8 +444,8 @@
     "parameters": {
       "arsenic": {
         "censored": 0,
-        "inconsistent_ranges": 0,
-        "quarantined": 0
+        "inconsistent_ranges": 384,
+        "quarantined": 384
       },
       "bod": {
         "censored": 0,
@@ -484,7 +480,7 @@
       "ph": {
         "censored": 0,
         "inconsistent_ranges": 0,
-        "quarantined": 51
+        "quarantined": 0
       },
       "tds": {
         "censored": 0,
@@ -502,11 +498,8 @@
         "quarantined": 0
       }
     },
-    "rows": 930,
+    "rows": 1074,
     "source": "water_quality_clean_2024.csv",
-    "suspected_shift_rows": {
-      "low_tds_inconsistent_with_ec": 97,
-      "ph_in_temperature_suspected": 17
-    }
+    "suspected_shift_rows": {}
   }
 }
