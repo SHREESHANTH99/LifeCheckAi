@@ -7,8 +7,6 @@ import re
 from collections.abc import AsyncIterator
 
 import httpx
-from google import genai
-from google.genai import types
 
 from lifecheckai.backend.app.config import (
     DEEPSEEK_API_KEY,
@@ -29,6 +27,9 @@ logger = logging.getLogger(__name__)
 async def _stream_gemini(model: str, prompt: str) -> AsyncIterator[str]:
     if not GEMINI_API_KEY or not LLM_FREE_TIER_CONFIRMED:
         raise RuntimeError("Gemini free-tier access is not configured.")
+
+    from google import genai
+    from google.genai import types
 
     client = genai.Client(api_key=GEMINI_API_KEY)
     try:

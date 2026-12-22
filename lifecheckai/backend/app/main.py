@@ -13,8 +13,6 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
-from google import genai
-from google.genai import types
 from pydantic import BaseModel, Field
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -124,6 +122,9 @@ async def _generate_gemini_audio(text: str) -> Response:
     if not GEMINI_API_KEY:
         raise RuntimeError("Gemini API key is not configured.")
 
+    from google import genai
+    from google.genai import types
+
     client = genai.Client(api_key=GEMINI_API_KEY)
     try:
         response = await client.aio.models.generate_content(
@@ -168,6 +169,10 @@ async def _generate_elevenlabs_audio(text: str) -> Response:
     async with httpx.AsyncClient(timeout=30.0) as client:
         headers = {"xi-api-key": ELEVENLABS_API_KEY}
         subscription = await client.get("https://api.elevenlabs.io/v1/user/subscription", headers=headers)
+        if subscription.status_code in (401, 403):
+            reason = "missing_user_read" if "user_read" in subscription.text else "access_denied"
+            logger.warning("ElevenLabs subscription check failed: %s", reason)
+            raise HTTPException(status_code=503, detail="Unable to verify free speech quota.")
         subscription.raise_for_status()
         budget = subscription.json()
         if budget.get("tier") != "free" or budget.get("character_limit", 0) - budget.get("character_count", 0) < len(text):

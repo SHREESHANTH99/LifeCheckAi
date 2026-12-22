@@ -222,6 +222,13 @@ if sys.platform == 'win32':
     counters.size = ct.sizeof(counters)
     assert kernel.K32GetProcessMemoryInfo(HANDLE(kernel.GetCurrentProcess()), ct.byref(counters), counters.size)
     peak_bytes = counters.memory[0]
+elif sys.platform == 'linux':
+    import resource
+    with open('/proc/self/status') as status:
+        peak_bytes = next(int(line.split()[1]) * 1024 for line in status if line.startswith('VmHWM:'))
+    print('Linux worker VmHWM MiB', peak_bytes / 1024**2,
+          'ru_maxrss including pre-exec memory MiB', resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+    assert peak_bytes > 0
 else:
     import resource
     peak_bytes = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == 'darwin' else 1024)
@@ -230,4 +237,5 @@ print(peak_bytes / 1024 ** 2)
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=45,
                             env={**os.environ, "AUTO_TRAIN_ON_STARTUP": "false"})
     assert result.returncode == 0, result.stderr
+    print(result.stdout)
     assert float(result.stdout.splitlines()[-1]) < 420

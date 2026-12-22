@@ -12,9 +12,15 @@ jobs:
           python-version: "3.12"
       - run: pip install -r lifecheckai/backend/requirements.txt pytest
       - run: python lifecheckai/backend/scripts/build_cpcb_index.py --verify
-      - run: python -m pytest lifecheckai/backend/tests/ -v
+      - run: python -m pytest lifecheckai/backend/tests/ -v --capture=tee-sys
         env:
           ENABLE_SCHEDULER: "false"
+      - name: Measure single-worker RSS and cgroup peak
+        run: |
+          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --working-directory="$PWD" \
+            -p MemoryMax=512M -p MemorySwapMax=0 --setenv=ENABLE_SCHEDULER=false \
+            --setenv=LD_LIBRARY_PATH="$LD_LIBRARY_PATH" --setenv=OPENBLAS_NUM_THREADS=1 --setenv=OMP_NUM_THREADS=1 \
+            "$(command -v python)" -m lifecheckai.backend.scripts.check_worker_memory
   frontend:
     runs-on: ubuntu-latest
     defaults:
