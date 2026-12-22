@@ -4,6 +4,7 @@ import { readingNumber, showReading } from "@/components/water/domesticWaterDisp
 import { MonitoredCityGrid } from "@/components/dashboard/MonitoredCityGrid";
 import { VoiceSettingsPanel } from "@/components/voice/VoiceSettingsPanel";
 import { VoiceProvider } from "@/app/context/VoiceContext";
+import { ThemeProvider, useTheme } from "@/app/context/ThemeContext";
 
 describe("human-centered UI bug fixes and accessibility regressions", () => {
   it("formats groundwater readings to clean human precision without raw float noise", () => {
@@ -54,5 +55,36 @@ describe("human-centered UI bug fixes and accessibility regressions", () => {
     const switches = await screen.findAllByRole("switch");
     expect(switches).toHaveLength(2);
     expect(screen.queryByText(/require ElevenLabs API key/i)).toBeNull();
+  });
+
+  it("switches cleanly between pure-black dark mode and light mode and persists preference", () => {
+    localStorage.removeItem("lifecheck_theme");
+    function ThemeProbe() {
+      const { theme, toggleTheme } = useTheme();
+      return (
+        <button type="button" onClick={toggleTheme}>
+          Theme: {theme}
+        </button>
+      );
+    }
+
+    render(
+      <ThemeProvider>
+        <ThemeProbe />
+      </ThemeProvider>,
+    );
+
+    const button = screen.getByRole("button", { name: "Theme: dark" });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+
+    fireEvent.click(button);
+    expect(screen.getByRole("button", { name: "Theme: light" })).toBeVisible();
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(localStorage.getItem("lifecheck_theme")).toBe("light");
+
+    fireEvent.click(button);
+    expect(screen.getByRole("button", { name: "Theme: dark" })).toBeVisible();
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem("lifecheck_theme")).toBe("dark");
   });
 });

@@ -1,8 +1,19 @@
-﻿# LifeCheck AI
+# LifeCheck AI
 
 LifeCheck AI is an environmental risk dashboard for Indian cities. Its domestic borewell engine estimates regional groundwater conditions for drinking, bathing, laundry, and appliances. The other views cover outdoor conditions, air quality, maps, alerts, and a grounded chat assistant.
 
-**Stack** Next.js 16, FastAPI, LightGBM, Parquet, and optional Redis.
+**Stack** Next.js 16, FastAPI, LightGBM, Parquet, Leaflet/OpenStreetMap, and optional Upstash Redis.  
+**Live App** [life-check-ai.vercel.app](https://life-check-ai.vercel.app) · Pure-black (`#000000`) dark mode and crisp editorial light mode.
+
+## Interface preview
+
+| Conditions Dashboard (Pure-Black Dark) | Conditions Dashboard (Light) |
+| --- | --- |
+| ![Conditions Dashboard Dark Mode](docs/previews/dashboard-dark.png) | ![Conditions Dashboard Light Mode](docs/previews/dashboard-light.png) |
+
+| Pan-India Borewell & Domestic Impact | Hazard & Conditions Map |
+| --- | --- |
+| ![Pan-India Water Quality](docs/previews/water-dark.png) | ![Conditions Map](docs/previews/map-light.png) |
 
 ## Water architecture
 

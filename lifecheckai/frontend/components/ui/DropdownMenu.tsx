@@ -1,14 +1,4 @@
-﻿"use client";
-
-/**
- * DropdownMenu — Radix UI primitive wrapped in the project design system.
- * Usage:
- *   <DropdownMenu trigger={<button>Open</button>} items={[
- *     { label: "Profile", icon: <User size={14} />, onClick: () => {} },
- *     { label: "Logout", variant: "danger", onClick: () => {} },
- *     { separator: true },
- *   ]} />
- */
+"use client";
 
 import * as RadixDropdown from "@radix-ui/react-dropdown-menu";
 import { Check } from "lucide-react";
@@ -22,7 +12,6 @@ export interface DropdownItem {
   checked?: boolean;
   disabled?: boolean;
   variant?: "default" | "danger";
-  /** Set to true to render a separator line instead of an item */
   separator?: boolean;
 }
 
@@ -34,12 +23,8 @@ interface DropdownMenuProps {
   label?: string;
 }
 
-const itemBase = `
-  flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm
-  cursor-pointer select-none outline-none transition-colors
-  focus:bg-white/8
-  data-[disabled]:pointer-events-none data-[disabled]:opacity-40
-`;
+const itemBase =
+  "flex w-full cursor-pointer select-none items-center gap-2.5 rounded-lg px-3 py-2 text-sm outline-none transition-colors focus:bg-bg-card-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-40";
 
 export function DropdownMenu({
   trigger,
@@ -55,30 +40,17 @@ export function DropdownMenu({
         <RadixDropdown.Content
           align={align}
           sideOffset={sideOffset}
-          className="
-            z-50 min-w-[180px] rounded-xl
-            bg-[#1e1e23] border border-white/10
-            p-1.5 shadow-xl shadow-black/50
-            data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95
-            data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95
-            data-[side=bottom]:slide-in-from-top-2
-            data-[side=top]:slide-in-from-bottom-2
-          "
+          className="z-50 min-w-[180px] rounded-xl border border-border-light bg-bg-card p-1.5 shadow-popover data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
         >
           {label && (
-            <RadixDropdown.Label className="px-3 py-1.5 text-[10px] uppercase tracking-wider text-text-muted font-bold">
+            <RadixDropdown.Label className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-text-muted">
               {label}
             </RadixDropdown.Label>
           )}
 
           {items.map((item, index) => {
             if (item.separator) {
-              return (
-                <RadixDropdown.Separator
-                  key={`sep-${index}`}
-                  className="my-1 h-px bg-white/8"
-                />
-              );
+              return <RadixDropdown.Separator key={`sep-${index}`} className="my-1 h-px bg-border-default" />;
             }
 
             if (item.checked !== undefined) {
@@ -88,15 +60,13 @@ export function DropdownMenu({
                   checked={item.checked}
                   onCheckedChange={() => item.onClick?.()}
                   disabled={item.disabled}
-                  className={`${itemBase} text-text-secondary hover:text-text-primary hover:bg-white/5`}
+                  className={`${itemBase} text-text-secondary hover:bg-bg-card-hover hover:text-text-primary`}
                 >
                   <RadixDropdown.ItemIndicator>
                     <Check size={14} className="text-accent-primary" aria-hidden="true" />
                   </RadixDropdown.ItemIndicator>
                   <span className={item.checked ? "" : "pl-[22px]"}>{item.label}</span>
-                  {item.shortcut && (
-                    <span className="ml-auto text-[10px] text-text-muted">{item.shortcut}</span>
-                  )}
+                  {item.shortcut && <span className="ml-auto text-[10px] text-text-muted">{item.shortcut}</span>}
                 </RadixDropdown.CheckboxItem>
               );
             }
@@ -106,19 +76,15 @@ export function DropdownMenu({
                 key={item.label}
                 onSelect={() => item.onClick?.()}
                 disabled={item.disabled}
-                className={`
-                  ${itemBase}
-                  ${item.variant === "danger"
+                className={`${itemBase} ${
+                  item.variant === "danger"
                     ? "text-danger hover:bg-danger/10"
-                    : "text-text-secondary hover:text-text-primary hover:bg-white/5"
-                  }
-                `}
+                    : "text-text-secondary hover:bg-bg-card-hover hover:text-text-primary"
+                }`}
               >
                 {item.icon && <span aria-hidden="true">{item.icon}</span>}
                 <span>{item.label}</span>
-                {item.shortcut && (
-                  <span className="ml-auto text-[10px] text-text-muted">{item.shortcut}</span>
-                )}
+                {item.shortcut && <span className="ml-auto text-[10px] text-text-muted">{item.shortcut}</span>}
               </RadixDropdown.Item>
             );
           })}

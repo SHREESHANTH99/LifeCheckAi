@@ -2,26 +2,75 @@
 @tailwind components;
 @tailwind utilities;
 
-:root, [data-theme="default"] {
-  --color-bg-primary: #111215;
-  --color-bg-secondary: #1e2026;
-  --color-bg-card: #181a20;
-  --color-bg-card-hover: #21242c;
-  --color-border-default: #2a2d36;
-  --color-border-light: #3b404d;
+:root,
+[data-theme="dark"] {
+  --rgb-bg-primary: 0 0 0;
+  --rgb-bg-card: 10 11 14;
+  --rgb-bg-secondary: 18 20 26;
+  --rgb-bg-card-hover: 23 26 34;
+  --rgb-border-default: 32 35 44;
+  --rgb-border-light: 50 55 68;
+
+  --rgb-text-primary: 245 246 248;
+  --rgb-text-secondary: 161 167 181;
+  --rgb-text-muted: 126 132 148;
+
+  --rgb-accent-primary: 72 169 197;
+  --rgb-accent-ink: 0 0 0;
+
+  --rgb-safe: 16 185 129;
+  --rgb-warning: 245 158 11;
+  --rgb-danger: 239 68 68;
+
+  --color-bg-primary: rgb(var(--rgb-bg-primary));
+  --color-bg-secondary: rgb(var(--rgb-bg-secondary));
+  --color-bg-card: rgb(var(--rgb-bg-card));
+  --color-bg-card-hover: rgb(var(--rgb-bg-card-hover));
+  --color-border-default: rgb(var(--rgb-border-default));
+  --color-border-light: rgb(var(--rgb-border-light));
+  --color-text-primary: rgb(var(--rgb-text-primary));
+  --color-text-secondary: rgb(var(--rgb-text-secondary));
+  --color-accent-primary: rgb(var(--rgb-accent-primary));
+  --color-accent-ink: rgb(var(--rgb-accent-ink));
+  --color-safe: rgb(var(--rgb-safe));
+  --color-warning: rgb(var(--rgb-warning));
+  --color-danger: rgb(var(--rgb-danger));
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03);
+  --shadow-popover: 0 20px 50px rgba(0, 0, 0, 0.72);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
 
   --font-family-body: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-family-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --color-accent-primary: #4FA8C4;
-
-  --color-safe: #10B981;
-  --color-warning: #F59E0B;
-  --color-danger: #EF4444;
-
   --radius-default: 14px;
   --radius-sm: 10px;
   --radius-btn: 10px;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --rgb-bg-primary: 248 249 251;
+  --rgb-bg-card: 255 255 255;
+  --rgb-bg-secondary: 241 243 247;
+  --rgb-bg-card-hover: 235 239 245;
+  --rgb-border-default: 224 228 236;
+  --rgb-border-light: 198 205 218;
+
+  --rgb-text-primary: 15 23 42;
+  --rgb-text-secondary: 71 85 105;
+  --rgb-text-muted: 100 116 139;
+
+  --rgb-accent-primary: 14 116 144;
+  --rgb-accent-ink: 255 255 255;
+
+  --rgb-safe: 5 150 105;
+  --rgb-warning: 180 83 9;
+  --rgb-danger: 220 38 38;
+
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-popover: 0 18px 42px rgba(15, 23, 42, 0.12);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.18);
+  color-scheme: light;
 }
 
 * {
@@ -34,17 +83,17 @@ html {
   scroll-behavior: smooth;
   scroll-padding-top: 80px;
   border-top: 0 !important;
-  color-scheme: dark;
 }
 
 body {
   font-family: var(--font-family-body);
   background-color: var(--color-bg-primary);
-  color: #f4f4f6;
+  color: var(--color-text-primary);
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   border-top: 0 !important;
+  transition: background-color 0.18s ease-out, color 0.18s ease-out;
 }
 
 :focus-visible {
@@ -77,6 +126,7 @@ h1, h2, h3, .heading {
   background: var(--color-bg-card);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-default);
+  box-shadow: var(--shadow-card);
   padding: 1.25rem;
 }
 
@@ -86,6 +136,7 @@ h1, h2, h3, .heading {
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-default);
+  box-shadow: var(--shadow-card);
   transition: border-color 0.2s ease-out, background-color 0.2s ease-out;
 }
 
@@ -125,7 +176,7 @@ h1, h2, h3, .heading {
   justify-content: center;
   gap: 0.5rem;
   background-color: var(--color-accent-primary);
-  color: #0d1117;
+  color: var(--color-accent-ink);
   border-radius: var(--radius-btn);
   padding: 0.55rem 1.25rem;
   font-size: 0.875rem;
@@ -148,7 +199,7 @@ h1, h2, h3, .heading {
 }
 
 .btn-danger {
-  background-color: color-mix(in srgb, var(--color-danger) 16%, transparent);
+  background-color: color-mix(in srgb, var(--color-danger) 14%, transparent);
   color: var(--color-danger);
   border: 1px solid color-mix(in srgb, var(--color-danger) 35%, transparent);
   border-radius: var(--radius-btn);
@@ -158,18 +209,18 @@ h1, h2, h3, .heading {
   transition: background-color 0.15s ease-out;
 }
 
-/* ─── Leaflet Popup Integration ─── */
+/* ─── Leaflet Popup Theme Integration ─── */
 .leaflet-container {
   font-family: var(--font-family-body) !important;
-  background: #14161b !important;
+  background: var(--color-bg-secondary) !important;
 }
 
 .leaflet-popup-content-wrapper,
 .leaflet-popup-tip {
-  background: #181a20 !important;
-  color: #f4f4f6 !important;
-  border: 1px solid #2a2d36;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
+  background: var(--color-bg-card) !important;
+  color: var(--color-text-primary) !important;
+  border: 1px solid var(--color-border-default);
+  box-shadow: var(--shadow-popover) !important;
 }
 
 .leaflet-popup-content {
@@ -180,28 +231,28 @@ h1, h2, h3, .heading {
 
 .leaflet-popup-content p {
   margin: 4px 0 8px !important;
-  color: #a1a5b0;
+  color: var(--color-text-secondary);
 }
 
 .leaflet-popup-content button {
   margin-top: 4px;
   padding: 5px 10px;
   border-radius: 8px;
-  border: 1px solid #3b404d;
-  background: #21242c;
-  color: #4FA8C4;
+  border: 1px solid var(--color-border-light);
+  background: var(--color-bg-secondary);
+  color: var(--color-accent-primary);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .leaflet-popup-content button:hover:not(:disabled) {
-  border-color: #4FA8C4;
-  background: #272b36;
+  border-color: var(--color-accent-primary);
+  background: var(--color-bg-card-hover);
 }
 
 .leaflet-popup-close-button {
-  color: #a1a5b0 !important;
+  color: var(--color-text-secondary) !important;
 }
 
 /* ─── Scrollbar ─── */
@@ -213,14 +264,14 @@ h1, h2, h3, .heading {
   background: var(--color-bg-primary);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--scrollbar-thumb);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(79, 168, 196, 0.45);
+  background: color-mix(in srgb, var(--color-accent-primary) 55%, transparent);
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-accent-primary) 30%, transparent);
-  color: #ffffff;
+  background: color-mix(in srgb, var(--color-accent-primary) 26%, transparent);
+  color: var(--color-text-primary);
 }

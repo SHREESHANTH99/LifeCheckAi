@@ -17,8 +17,11 @@ import {
   User,
   Shield,
   ArrowRight,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { useCommandPalette } from "@/hooks/useCommandPalette";
+import { useTheme } from "@/app/context/ThemeContext";
 import { trackTaskStart, trackTaskComplete, trackInteraction } from "@/lib/telemetry";
 
 const RECENT_KEY = "lifecheck_recent_searches";
@@ -47,6 +50,7 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const router = useRouter();
   const { isOpen, close } = useCommandPalette();
+  const { theme, toggleTheme } = useTheme();
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [cityResults, setCityResults] = useState<CityResult[]>([]);
@@ -190,6 +194,13 @@ export function CommandPalette({
       icon: <User size={16} className="text-accent-primary" />,
       run: () => window.dispatchEvent(new CustomEvent("lifecheck:open-profile")),
     },
+    {
+      id: "action-theme",
+      label: theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode",
+      subtitle: theme === "dark" ? "Use crisp editorial light theme" : "Use pure black (#000000) dark theme",
+      icon: theme === "dark" ? <Sun size={16} className="text-accent-primary" /> : <Moon size={16} className="text-accent-primary" />,
+      run: toggleTheme,
+    },
   ];
 
   const cityActions: PaletteAction[] = cityResults.map((entry, index) => ({
@@ -279,7 +290,7 @@ export function CommandPalette({
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ duration: 0.14 }}
             onClick={(event) => event.stopPropagation()}
-            className="mx-auto mt-[14vh] w-full max-w-xl overflow-hidden rounded-2xl border border-border-light bg-bg-card shadow-2xl"
+            className="mx-auto mt-[14vh] w-full max-w-xl overflow-hidden rounded-2xl border border-border-light bg-bg-card shadow-popover"
           >
             <div className="flex h-14 items-center gap-3 border-b border-border-default px-4">
               <Search size={17} className="text-text-muted" aria-hidden="true" />
