@@ -1,0 +1,80 @@
+{
+  "source_url": "https://cgwb.gov.in/cgwbpnm/public/uploads/documents/176302296020936587file.pdf",
+  "source_report": "CGWB Annual Ground Water Quality Report - 2025 (Annexures, Pre-Monsoon 2024)",
+  "total_hotspot_records": 3840,
+  "artifact_bytes": 95865,
+  "by_parameter": {
+    "arsenic_ug_l": {
+      "count": 166,
+      "states": 11,
+      "districts": 60,
+      "median": 25.05,
+      "max": 339.7,
+      "unit": "\u00b5g/L",
+      "bis_threshold": 10.0
+    },
+    "ec": {
+      "count": 406,
+      "states": 17,
+      "districts": 162,
+      "median": 4200.0,
+      "max": 32970.0,
+      "unit": "\u00b5S/cm",
+      "bis_threshold": 3000.0
+    },
+    "fluoride": {
+      "count": 421,
+      "states": 24,
+      "districts": 187,
+      "median": 2.0,
+      "max": 10.4,
+      "unit": "mg/L",
+      "bis_threshold": 1.5
+    },
+    "iron": {
+      "count": 558,
+      "states": 21,
+      "districts": 195,
+      "median": 2.728,
+      "max": 65.92,
+      "unit": "mg/L",
+      "bis_threshold": 1.0
+    },
+    "lead": {
+      "count": 40,
+      "states": 5,
+      "districts": 21,
+      "median": 0.08,
+      "max": 1.724,
+      "unit": "mg/L",
+      "bis_threshold": 0.009999999776482582
+    },
+    "manganese": {
+      "count": 480,
+      "states": 22,
+      "districts": 197,
+      "median": 0.574,
+      "max": 7.01,
+      "unit": "mg/L",
+      "bis_threshold": 0.30000001192092896
+    },
+    "nitrate": {
+      "count": 1512,
+      "states": 26,
+      "districts": 416,
+      "median": 72.0,
+      "max": 2070.0,
+      "unit": "mg/L",
+      "bis_threshold": 45.0
+    },
+    "uranium_ug_l": {
+      "count": 257,
+      "states": 13,
+      "districts": 80,
+      "median": 41.4,
+      "max": 488.1,
+      "unit": "\u00b5g/L",
+      "bis_threshold": 30.0
+    }
+  }
+}

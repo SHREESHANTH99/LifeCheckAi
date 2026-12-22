@@ -18,18 +18,6 @@ export interface LocationSuggestionResponse {
   suggestions: LocationSuggestion[];
 }
 
-export interface LiveCitiesResponse {
-  count: number;
-  cities: Array<{
-    city: string;
-    data: unknown;
-    age_seconds: number;
-  }>;
-}
-
-/**
- * Fetch complete safety snapshot for a city name, validated via Zod schema.
- */
 export async function getSafetyByCity(city: string, signal?: AbortSignal): Promise<SafetyDataValidated> {
   const raw = await apiClient<unknown>("/api/check-safety", {
     params: { city },
@@ -51,16 +39,6 @@ export async function getSafetyByCoordinates(
   return parseSafetyResponse(raw);
 }
 
-/**
- * Fetch live snapshots for all monitored cities in backend scheduler cache.
- */
-export async function getLiveCities(): Promise<LiveCitiesResponse> {
-  return apiClient<LiveCitiesResponse>("/api/cities/live");
-}
-
-/**
- * Fetch location suggestions for autocompletion.
- */
 export async function getLocationSuggestions(
   query: string,
   limit = 8,

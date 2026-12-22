@@ -9,7 +9,7 @@ flowchart TB
 
     subgraph HOST_FE["1. Frontend · Next.js 16 (App Router) · Verified Live on Vercel"]
         direction LR
-        FE_PAGES["6 Pages: /, /dashboard, /water, /map, /alerts, /chat<br/>Dual Theme (#000000 Dark + Light)<br/>TanStack Query · Zod Schemas"]:::client
+        FE_PAGES["6 Pages: /, /dashboard, /water, /map, /alerts, /chat<br/>Dual Theme (#000000 Dark + Light)<br/>TanStack Query · Strict Zod Schemas"]:::client
         FE_MAP["Leaflet + OpenStreetMap Client<br/>Public Raster Tiles + Attribution<br/>(Replaces Google Maps)"]:::client
         FE_VOICE["Browser Web Speech API (Default)<br/>+ Optional Remote Audio Playback<br/>(POST /api/voice/speak)"]:::client
     end
@@ -26,8 +26,8 @@ flowchart TB
 
     subgraph LOCAL_TIER["3. In-Repo ML Artifacts, Serving Parquet Stores & Optional Redis"]
         direction LR
-        M_ALL["Serialized ML Bundles (models/):<br/>• domestic_water_suite.joblib (5.07 MB)<br/>• water_quality_model.joblib (489 KB)<br/>• aqi_bias_model.joblib (219 KB)"]:::ml
-        D_ALL["Checked-In Parquet Stores (data/):<br/>• borewell_latest_index (20,127 wells · 1.66 MB)<br/>• cpcb_groundwater_verified_v1 (5,149 · 259 KB)<br/>• cpcb_river_latest (1,499) · PINs (19,312) · stations (4,327)"]:::data
+        M_ALL["Serialized ML Bundles (models/ · 8.50 MB):<br/>• domestic_water_suite.joblib (5.07 MB · v2/v3)<br/>• domestic_water_v4_suite.joblib (2.41 MB · Phase 3)<br/>• water_quality_model.joblib (632 KB · CPCB v6)<br/>• aqi_bias_model.joblib (396 KB · Pan-India v2)"]:::ml
+        D_ALL["Checked-In Parquet Stores (data/ · 4.00 MB):<br/>• borewell_latest_index (20,127 wells × 94 cols · 2.67 MB)<br/>• cpcb_groundwater_verified_v1 (6,813 rows · 307 KB)<br/>• cgwb_2025_hotspots (3,840) · IN-GRES (745) · JJM (34)<br/>• cpcb_river (1,499) · PINs (19,312) · stations (4,327)"]:::data
         REDIS["Optional Shared State:<br/>Upstash Redis REST / REDIS_URL<br/>Atomic Lua · 15s Circuit Breaker<br/>Fallback: In-Memory StateStore"]:::data
     end
 

@@ -10,9 +10,9 @@
 2. [End-to-End Request Flow](#2-end-to-end-request-flow)
 3. [Data Engineering Pipeline](#3-data-engineering-pipeline)
 4. [ML Training Pipelines (3 Separate Models)](#4-ml-training-pipelines)
-   - [4a. Domestic Borewell Suite (v2 + v3)](#4a-domestic-borewell-suite-v2--v3)
-   - [4b. CPCB Chemical Deterioration Classifier (v6)](#4b-cpcb-chemical-deterioration-classifier-v6)
-   - [4c. Hourly PM2.5 Bias Correction Regressor (v1)](#4c-hourly-pm25-bias-correction-regressor-v1)
+   - [4a. Domestic Borewell Suite (v2–v4)](#4a-domestic-borewell-suite-v2v4)
+   - [4b. CPCB Chemical Deterioration Classifier (v6 Repaired)](#4b-cpcb-chemical-deterioration-classifier-v6-repaired)
+   - [4c. Pan-India Hourly PM2.5 Bias Correction Regressor (v2)](#4c-pan-india-hourly-pm25-bias-correction-regressor-v2)
 5. [ML Inference Pipeline](#5-ml-inference-pipeline)
 6. [Household Water Intelligence Pipeline](#6-household-water-intelligence-pipeline)
 7. [Chatbot & Voice Architecture](#7-chatbot--voice-architecture)
@@ -35,11 +35,11 @@ LifeCheck AI is a strictly zero-cost (`₹0/month`) pan-India environmental inte
 
 | Layer | Component | Implementation Path | Status |
 | :--- | :--- | :--- | :--- |
-| **Frontend** | Next.js 16 App Router (6 routes: `/`, `/dashboard`, `/water`, `/map`, `/alerts`, `/chat`), TanStack Query, Zod schemas, dual theme (`#000000` pure black + editorial light) | `lifecheckai/frontend/src/` | **Implemented & Verified Live** on Vercel (`https://life-check-ai.vercel.app`) |
-| **Maps** | Leaflet + OpenStreetMap client raster tiles (replaces Google Maps) | `lifecheckai/frontend/src/components/map/` | **Implemented & Verified** (zero billing) |
+| **Frontend** | Next.js 16 App Router (6 routes: `/`, `/dashboard`, `/water`, `/map`, `/alerts`, `/chat`), TanStack Query, strict Zod schemas, dual theme (`#000000` pure black + editorial light) | `lifecheckai/frontend/app/` & `components/` | **Implemented & Verified Live** on Vercel (`https://life-check-ai.vercel.app`) |
+| **Maps** | Leaflet + OpenStreetMap client raster tiles (replaces Google Maps) | `lifecheckai/frontend/components/map/` | **Implemented & Verified** (zero billing) |
 | **Backend API** | FastAPI + Uvicorn (1 worker), 34 API operations, SlowAPI rate limits, GZip, CORS | `lifecheckai/backend/app/main.py` & `routes/` | **Implemented & Verified Locally**; Render Free host **Planned / Unverified** |
-| **ML Artifacts** | 3 serialized LightGBM `.joblib` bundles (`5.77 MB` total) | `lifecheckai/backend/models/` | **Implemented & Checked In** |
-| **Serving Data** | 5 Zstd-compressed Parquet stores (`2.80 MB` total) + `.audit.json` | `lifecheckai/backend/data/` | **Implemented & Checked In** |
+| **ML Artifacts** | 4 serialized LightGBM `.joblib` bundles (`8.50 MB` total: v2/v3 + v4 + CPCB v6 + Pan-India AQI v2) | `lifecheckai/backend/models/` | **Implemented & Checked In** |
+| **Serving Data** | 8 Zstd-compressed Parquet stores (`4.00 MB` total) + `.audit.json` manifests | `lifecheckai/backend/data/` | **Implemented & Checked In** |
 | **Shared State** | Upstash Redis REST / `REDIS_URL` with atomic Lua scripts + 15 s circuit breaker → in-memory `StateStore` | `lifecheckai/backend/app/services/redis_service.py` | **Implemented & Verified Live Locally** (optional) |
 | **Free Live APIs** | OpenAQ v3, Open-Meteo + Copernicus CAMS, NASA FIRMS (`VIIRS_NOAA20_NRT`), NDMA SACHET RSS/CAP + IMD S3 fallback | `lifecheckai/backend/app/services/` | **Implemented & Verified Live Locally** |
 | **Remote Voice** | ElevenLabs TTS (`JBFqnCBsd6RMkjVDRZzb`) gated on `/v1/user/subscription` free-tier & quota check; browser `speechSynthesis` default | `app/main.py`, `app/config.py`, `frontend/src/lib/voice.ts` | **Implemented & Verified Live Locally** (opt-in via `NEXT_PUBLIC_ENABLE_REMOTE_VOICE=1`) |
@@ -62,12 +62,12 @@ User actions enter through `SearchBar` or direct route navigation and fan out ac
    - **Tier 3 (Offline Fallback):** 19,312 India Post PIN centroids (`india_post_pin_index.parquet`) → 20,127 CGWB station gazetteer (`borewell_latest_index.parquet`) → built-in Indian city/state coordinates.
 2. **Path A — Outdoor Conditions & 48h Forecast (`routes/safety.py`):**
    - `GET /api/check-safety` checks `_snapshots` `TTLCache(256, 300s)` and uses a 12-worker `ThreadPoolExecutor` to fetch OpenAQ v3 ground sensors (within 25 km, reusing a shared TLS context; falls back to Open-Meteo Copernicus CAMS regional model) and Open-Meteo weather in parallel. Computes CPCB National AQI (`NAQI`), deterministic risk scores, and persists snapshots to Redis/in-memory state.
-   - `GET /api/forecast` merges 48-hour Open-Meteo weather + CAMS air quality, applies `aqi_bias_model.joblib` **only within 25 km** of the 4 trained metro stations, and identifies the safest 2-hour outdoor activity window.
+   - `GET /api/forecast` merges 48-hour Open-Meteo weather + CAMS air quality, applies Pan-India `aqi_bias_model.joblib` (`v2`, 24 features, `local_station` within 25 km and `pan_india` across the India bbox), and identifies the safest 2-hour outdoor activity window.
 3. **Path B — Household Borewell Impact (`routes/water.py`):**
-   - `GET /api/water/domestic-impact` uses a 24-hour `TTLCache(512)` protected by 32 striped locks, queries `BallTree` Haversine indexes, runs gated LightGBM forecasts + calibrated exceedance classifiers + TreeSHAP, and evaluates BIS IS 10500:2012 household rules.
+   - `GET /api/water/domestic-impact` uses a 24-hour `TTLCache(512)` protected by 32 striped locks, queries `BallTree` Haversine indexes across 20,127 CGWB wells, 3,840 CGWB 2025 hotspots, and 1,499 CPCB rivers plus IN-GRES (745 districts) and JJM (34 states), runs gated v2/v3/v4 LightGBM forecasts + calibrated BIS exceedance + Podgorski spatial screening + TreeSHAP, and evaluates BIS IS 10500:2012 household rules.
 4. **Path C — Grounded Assistant & Voice (`routes/chat.py`, `main.py`):**
    - `POST /api/chat/stream` runs safety-guard filters, critical threshold overrides, and zero-LLM direct-reading regex short-circuits before grounding open questions with snapshot + SACHET + forecast context and streaming Server-Sent Events (`chunk`, `reset`, `metadata`, `cards`, `suggestions`, `done`).
-5. **Frontend Contract Validation:** Every API response is parsed through Zod schemas (`lifecheckai/frontend/src/lib/api/schemas/`) inside TanStack Query hooks before updating UI state.
+5. **Frontend Contract Validation:** Every API response is parsed through strict Zod schemas (`lifecheckai/frontend/lib/api/domesticWater.ts` & `lib/api/schemas/`) inside TanStack Query hooks before updating UI state.
 
 ---
 
@@ -77,32 +77,28 @@ User actions enter through `SearchBar` or direct route navigation and fan out ac
 
 *Editable source: [03-data-engineering-pipeline.mmd](./03-data-engineering-pipeline.mmd)*
 
-All heavy geospatial joins, multi-year panel cleaning, and quality-assurance quarantines run **offline** via deterministic Python scripts so the runtime API only reads compact Zstd-compressed Parquet files (`2.80 MB` checked into Git).
+All heavy geospatial joins, geophysical raster extractions, multi-year panel cleaning, and quality-assurance quarantines run **offline** via deterministic Python scripts so the runtime API only reads compact Zstd-compressed Parquet files (`4.00 MB` checked into Git, zero runtime raster overhead).
 
 ### Verified Datasets, Original Sources & Sizes
 
 | Dataset / Store | Original Source & Attribution | Raw Input (Local Only) | Serving / Output Artifact | Verified Dimensions |
 | :--- | :--- | :--- | :--- | :--- |
-| **CGWB Groundwater Chemistry** | Central Ground Water Board via [India-WRIS](https://indiawris.gov.in/) | `data/raw/cgwb_chemical/` — 31 state CSVs (`37.97 MB`, 1961–2025) | `borewell_panel.parquet` (local training, `3.35 MB`) + `borewell_latest_index.parquet` (checked in, `1.66 MB`) | Panel: `108,511` rows × `50` cols (`year ≥ 2010`); Latest: `20,127` wells × `68` cols across `31` states/UTs |
-| **CGWB Physical Parameters** | Central Ground Water Board via [India-WRIS](https://indiawris.gov.in/) | `data/raw/cgwb_physical/` — 31 CSVs (`19.11 MB`) | Merged into borewell panel & latest index | Temperature & turbidity enrichment |
-| **CGWB Groundwater Levels** | Central Ground Water Board via [India-WRIS](https://indiawris.gov.in/) | `data/raw/cgwb_levels/` — 31 quarterly CSVs (`22.81 MB`, 2021–2025) | Joined via BallTree ≤25 km + district fallback | `100%` (20,127/20,127) GWL match; OLS depletion slope on `16,914` wells (`≥3` obs, `≥1 yr` span) |
-| **NAQUIM Principal Aquifers** | CGWB NAQUIM Atlas via [India-WRIS](https://indiawris.gov.in/) | `data/raw/cgwb_aquifers/Major_Principal_Aquifer.geojson` (`134.21 MB`) | Joined in EPSG:7755 (`within` + 5 km edge fallback) | `20,114 / 20,127` wells matched (`99.935%`) |
-| **NWIC District Boundaries** | National Water Informatics Centre | `data/raw/boundaries/district_nwic.GeoJSON` (`168.36 MB`) | District canonicalization in EPSG:7755 (`state_NWIC` `49.66 MB` & `subdistrict_NWIC` `315.01 MB` unused) | Standardized state/district aliases |
-| **IMD Daily District Rainfall** | India Meteorological Department | `data/raw/imd_rainfall/rainfall_districtwise_daily_imd.csv` (`13.55 MB`, Aug–Dec 2026) | Display-only seasonal rainfall context in `borewell_latest_index.parquet` | **Excluded from ML training** (future-dated seasonal context only) |
-| **CPCB River Water Quality** | Central Pollution Control Board NWMP | `data/raw/cpcb_river/` — 13 annual CSVs (`2.11 MB`, 2012–2024; only `gee_stations_2024.csv` used) | `cpcb_river_latest.parquet` (`107 KB`, checked in) | `1,499` stations × `23` cols (kept isolated from borewell drinking rules) |
-| **CPCB Groundwater Verified Index** | CPCB National Water Quality Monitoring Programme ([2018 PDF p.12](https://cpcb.nic.in/wqm/2018/NWMP_DATA_2018.pdf#page=12)) | 8 annual CSVs (`water_quality_clean_2016..2024.csv`, excluding 2023) | `cpcb_groundwater_verified_v1.parquet` (`259 KB`) + `.audit.json` (checked in; verified in CI via `build_cpcb_index.py --verify`) | `5,149` verified rows × `39` cols |
-| **India Post PIN Code Index** | Department of Posts via [data.gov.in](https://data.gov.in/) (GODL-India, 2025 GeoParquet) | Local GeoParquet → `scripts/build_postcode_index.py` (`unary_union` → interior `representative_point()`) | `india_post_pin_index.parquet` (`616 KB`, checked in) | `19,312` PIN codes × `5` cols |
-| **CPCB Geocoded Stations** | CPCB NWMP station catalog | `scripts/pregeocode_stations.py` | `stations_geocoded.parquet` (`155 KB`, checked in) | `4,327` geocoded rows × `8` cols |
+| **CGWB Groundwater Chemistry & Physical** | Central Ground Water Board via [India-WRIS](https://indiawris.gov.in/) | `data/raw/cgwb_chemical/` (`38.0 MB`), `cgwb_physical/` (`19.1 MB`), `cgwb_levels/` (`22.8 MB`) | `borewell_panel.parquet` (local training, `3.35 MB`) + `borewell_latest_index.parquet` (checked in, `2.67 MB`) | Panel: `108,511` rows × `50` cols (`year ≥ 2010`); Latest: `20,127` wells × `94` cols across `31` states/UTs (`100%` GWL match, `16,914` slopes) |
+| **NAQUIM Principal Aquifers & NWIC Districts** | CGWB NAQUIM Atlas & NWIC via [India-WRIS](https://indiawris.gov.in/) | `Major_Principal_Aquifer.geojson` (`134.2 MB`), `district_nwic.GeoJSON` (`168.4 MB`) | Joined offline in EPSG:7755 (`within` + 5 km edge fallback) | `20,114 / 20,127` wells matched (`99.935%`) |
+| **IMD 0.25° Daily Gridded Rainfall (Phase 2)** | India Meteorological Department (2009–2025, 17 years, 4,964 grid cells/yr) | `data/raw/imd_rainfall/imd_rf25_annual_grid_2009_2025.parquet` | Joined into `borewell_latest_index.parquet` (`2025-12-31`, replacing invalid 2026 CSV) + pre-holdout 2009–2021 climatology | `100.00%` borewell rainfall coverage (`20,127 / 20,127`) |
+| **Offline Geophysical Layers (Phase 3)** | Natural Earth 1:10m Coastline · ISRIC SoilGrids 5 km (9 soil layers via IGH) · WorldClim 2.1 SRTM (`5m_elev`) & Bioclim (`10m_bio`) | Extracted offline by `scripts/extract_phase3_geophysics.py` | 26 columns merged into `borewell_latest_index.parquet` | `100.00%` coverage across all `20,127` borewells (zero runtime rasters) |
+| **CGWB 2025 Annual Report Hotspots (Phase 2)** | CGWB Annual Ground Water Quality Report 2025 (Annexures, Pre-Monsoon 2024, 83 pp) | Parsed by `scripts/build_cgwb_2025_hotspots.py` | `cgwb_2025_hotspots.parquet` (`96 KB`) + `.audit.json` (checked in) | `3,840` verified exceedance wells across 8 contaminants (`1,512` Nitrate, `421` Fluoride, Uranium, Arsenic, etc.) |
+| **CGWB IN-GRES 2025 Extraction Stage (Phase 3)** | CGWB National Compilation on Dynamic Ground Water Resources of India (2023–2025 PDFs) | `data/raw/ingres/` → `scripts/build_ingres_and_jjm_context.py` | `ingres_district_extraction.parquet` (`40 KB`, checked in) | `745` districts across `36` States/UTs (`553` Safe, `94` Over-Exploited, `74` Semi-Critical, `21` Critical, `3` Saline) |
+| **JJM WQMIS Rural Supply Context (Phase 3)** | Jal Jeevan Mission WQMIS Parliamentary Annexes (Q1859 & Q6317, FY 2023–26) + UP WQMIS | `data/raw/jjm_wqmis/` → `scripts/build_ingres_and_jjm_context.py` | `jjm_rural_supply_context.parquet` (`8.8 KB`) + `phase3_context_sources.audit.json` | `34` States/UTs (`6,396,322` official lab tests) + UP E. coli (`0.438%`) & Total Coliform (`0.618%`) |
+| **CPCB River Water Quality** | Central Pollution Control Board NWMP | `data/raw/cpcb_river/gee_stations_2024.csv` | `cpcb_river_latest.parquet` (`107 KB`, checked in) | `1,499` stations × `23` cols (kept isolated from borewell drinking rules) |
+| **CPCB Groundwater Verified Index (Phase 2)** | CPCB NWMP official state-wise GW PDFs (`2019, 2020, 2022, 2024` repaired) | 8 annual CSVs (`water_quality_clean_2016..2024.csv`, excl. 2023) | `cpcb_groundwater_verified_v1.parquet` (`307 KB`) + `.audit.json` (`build_cpcb_index.py --verify`) | `6,813` verified rows (`+1,664` vs. prior `5,149`; `0` shift rows on repaired years; 2021 kept quarantined) |
+| **India Post PIN & CPCB Geocoded Stations** | Department of Posts via [data.gov.in](https://data.gov.in/) (2025) & CPCB catalog | `scripts/build_postcode_index.py`, `scripts/pregeocode_stations.py` | `india_post_pin_index.parquet` (`616 KB`) & `stations_geocoded.parquet` (`155 KB`) | `19,312` PIN centroids & `4,327` geocoded CPCB stations |
 
 ### Data Quality Quarantine & Documented Exclusions
 
-- **CPCB Column-Shift Quarantine (`cpcb_groundwater_verified_v1.audit.json`):** `build_cpcb_index.py` enforces physical bounds (`pH 0–14`, `Temp -5–100°C`, non-negative concentrations), triplet consistency (`Min ≤ Mean ≤ Max`), and separates censored values from true zeros. Documented source correction: Alipur station `3477` (`2018 PDF p.12` → `pH 7.8`, `EC 2,870`). Quarantined column-shift anomalies (nulled rather than silently guessed):
-  - **2019:** `425` pH-in-conductivity rows.
-  - **2020:** `150` TDS-in-fluoride rows.
-  - **2021:** `1,901` pH values, `1,244` TDS values, and `1,532` temperature values quarantined; **Delhi 2021 pH and TDS remain null** pending original table verification.
-  - **2024:** `97` low-TDS/EC contradiction rows and `17` pH-in-temperature rows.
-- **Absent CGWB Parameters:** Nitrate and fluoride columns are absent from the CGWB India-WRIS exports; the system never fabricates them and explicitly exposes them in `untested_critical_params` alongside E. coli and total coliform.
-- **Causal Leak Prevention:** Prior-year groundwater levels (`prior_year` GWL and slope) are strictly shifted backward so future depth measurements never leak into historical chemical target years.
+- **CPCB Phase 2 Repair & 2021 Quarantine (`cpcb_groundwater_verified_v1.audit.json`):** `2019`, `2020`, `2022`, and `2024` were re-parsed from official `cpcb.gov.in` state-wise Ground Water PDFs (`6,813` verified rows, `0` column-shift anomalies on repaired years). **2021 remains honestly quarantined** (Delhi 2021 pH/TDS remain null) because `cpcb.gov.in` serves the Lakes PDF under the 2021 GW link.
+- **Absent CGWB Parameters:** Nitrate and fluoride columns remain absent from CGWB India-WRIS exports; the API discloses them in `untested_critical_params` alongside E. coli/Total Coliform and separates calibrated regional geogenic screening & JJM state summaries from household tap tests.
+- **Causal Leak Prevention:** Prior-year groundwater levels and pre-holdout IMD 2009–2021 climatology avoid any temporal leakage into 2022–2025 holdout targets.
 
 ---
 
@@ -110,60 +106,53 @@ All heavy geospatial joins, multi-year panel cleaning, and quality-assurance qua
 
 LifeCheck AI implements **three independent LightGBM model pipelines**, each trained on distinct datasets, validated with strict temporal/spatial anti-leakage splits, and serialized atomically under `lifecheckai/backend/models/`.
 
-### 4a. Domestic Borewell Suite (v2 + v3)
+### 4a. Domestic Borewell Suite (v2–v4)
 
 ![ML Training Pipeline — Domestic Borewell Suite](./04a-ml-training-domestic-water.svg)
 
 *Editable source: [04a-ml-training-domestic-water.mmd](./04a-ml-training-domestic-water.mmd)*
 
-- **Source Scripts:** `scripts/train_domestic_water_models.py` (v2 baseline), `scripts/benchmark_domestic_water_v3.py` (v3 candidate benchmark), `scripts/package_domestic_water_v3.py` (strict gate promotion & bundling), `app/services/domestic_water_features.py`.
-- **Dataset:** `borewell_panel.parquet` (`108,511` samples, 2010–2025).
-- **7 Targets:** `hardness`, `tds`, `chloride`, `ph`, `iron`, `sulphate`, `alkalinity` (`nitrate` and `fluoride` untrained due to source absence).
-- **v2 Baseline Architecture:** `16` causal features (9 location/aquifer/prior-year GWL/season + 6 lags + 1 `idw5_other_stations`), `25%` random lag dropout during training, `99.5%` target cap, `log1p` transform (identity for pH), `LGBMRegressor(n_estimators=240, max_depth=6, num_leaves=31, learning_rate=0.05, min_child_samples=25, subsample=0.85, colsample_bytree=0.85)`.
-- **Validation Splits:** Temporal holdout (`train ≤ 2021`, `holdout 2022–2025` with history frozen) + 5-fold district-disjoint `GroupKFold` (`state|district`, all 6 lag features masked).
-- **v3 Benchmark & Strict Promotion Gates (`V3_REVIEW.md`, `models/domestic_water_metrics.json`):**
-  - Extended features: 8-NN distances/values, multi-radius IDW (`15 / 50 / 150 km`), neighbor IQR/STD, same-aquifer IDW5, `30°/45°/60°` coordinate rotations, and stoichiometric ion ratios (`TH`, `TDS/EC`, `Ca/Mg`, `Cl/SO4`, `Cl/Alk`).
-  - **Promoted to Production:**
-    - **v3 Dual-Regime pH Point Model** (monitored residual + spatial RFSI, Huber loss): Temporal MAE `0.305` (vs. v2 `0.308`, `-0.79%`, `+24.02%` skill vs. persistence); Spatial CV MAE `0.320` (vs. v2 `0.325`).
-    - **2 Isotonic-Calibrated Monotone Binary Exceedance Classifiers** (gated `≤ 25 km`):
-      - `TDS > 500 mg/L`: Temporal / Spatial ROC-AUC `0.723 / 0.686`, PR-AUC `0.757 / 0.755`, Brier `0.226 / 0.230`, ECE `0.089 / 0.054`.
-      - `Chloride > 250 mg/L`: Temporal / Spatial ROC-AUC `0.801 / 0.785`, PR-AUC `0.483 / 0.451`, Brier `0.112 / 0.114`, ECE `0.086 / 0.053`.
-  - **Retained from v2:** Point regressors for `hardness` (MAE `135.57 / 144.51`), `tds` (`520.81 / 540.28`), `chloride` (`118.23 / 123.61`), `sulphate` (`64.47 / 64.79`), `iron` (`0.209 / 0.229`, gated `≤ 15 km`); `alkalinity` stays on **persistence** (v2 MAE `165.53` missed persistence `108.02`); empirical signed residual `p10–p90` bands (`~80%` holdout coverage).
-  - **Rejected / Withheld v3 Experiments:** v3 point models for all 6 non-pH targets (missed MAE gate or negative spatial R² `-0.017` for iron), `Hardness > 200` classifier (`ECE 0.150 > 0.10`), `Iron > 0.3` classifier (only 2 positive calibration rows in 2021), all 4 Split-Conformal Quantile Regression intervals (`13.88%–211.11%` wider than v2 empirical bands), aquifer residual smoothing, and EC-anchored TDS.
-- **Output Artifacts:** `models/domestic_water_suite.joblib` (`5.07 MB`, `compress=3`, `< 12 MB` budget gate) + `models/domestic_water_metrics.json` (`71.7 KB`, linked via SHA-256).
+- **Source Scripts:** `scripts/train_domestic_water_models.py` (v2 baseline), `scripts/benchmark_domestic_water_v3.py` & `package_domestic_water_v3.py` (v3 pH), `scripts/benchmark_phase3_v4.py` & `package_phase3_v4.py` (Phase 3 v4 geophysical models, BIS classifiers, Mondrian conformal, Podgorski spatial screening).
+- **Datasets:** `borewell_panel.parquet` (`108,511` samples, 2010–2025), 26 offline geophysical covariates in `borewell_latest_index.parquet`, and `cgwb_2025_hotspots.parquet` (`3,840` exceedance wells).
+- **Validation Splits:** Frozen temporal holdout (`train ≤ 2021`, `holdout 2022–2025`) + 5-fold district-disjoint `GroupKFold` (`state|district`).
+- **Promoted Phase 3 v4 Models (`models/domestic_water_v4_suite.joblib`, `2.41 MB`, `domestic_water_v4_metrics.json`):**
+  - **Geophysical v4 Point Regressors (+13 physical covariates):** Promoted for `hardness` (Temp MAE `135.57 → 133.52`, Spatial `144.51 → 141.28`, Log-R² `0.445`), `tds` (`520.81 → 508.52` / `540.28 → 517.95`, Log-R² `0.265`), `chloride` (`118.23 → 116.75` / `123.61 → 121.07`, Log-R² `0.428`), and `sulphate` (`64.47 → 63.59` / `64.79 → 63.31`, Log-R² `0.257`). Retained v3 dual-regime `pH` (`0.305 / 0.320`), v2 `iron` (`≤ 15 km`), and persistence `alkalinity`.
+  - **Re-calibrated BIS Exceedance Classifiers (Isotonic, `< 0.10` ECE gate):** `TDS > 500 mg/L` Temp/Spatial ROC-AUC `0.813 / 0.712`, ECE `0.042 / 0.042` (vs. v3 `0.723 / 0.089`); `Chloride > 250 mg/L` ROC-AUC `0.885 / 0.855`, ECE `0.037 / 0.038` (vs. v3 `0.801 / 0.086`). `Hardness > 200` honestly withheld (`Temp ECE 0.112 > 0.10`).
+  - **Mondrian (Regime-Stratified) Conformal Intervals:** Promoted for `chloride` (`-4.53%` narrower than v2 empirical at `82.50%` holdout coverage, fixing v3 Split-CQR's `+211.11%` blowup); empirical bands retained for `hardness`, `tds`, and `ph`.
+  - **Podgorski-Style Spatial Geogenic Screening (5-Fold District-Disjoint CV, Zero Lat/Lon):** `Uranium > 30 µg/L` ROC-AUC `0.8898` (ECE `0.0042`), `Arsenic > 10 µg/L` `0.8431` (ECE `0.0050`), `Fluoride > 1.5 mg/L` `0.8019` (ECE `0.0103`), `Nitrate > 45 mg/L` `0.7808` (ECE `0.0151`).
+- **Output Artifacts:** `models/domestic_water_suite.joblib` (`5.07 MB`) + `models/domestic_water_v4_suite.joblib` (`2.41 MB`) + SHA-256 linked JSON manifests.
 
 ---
 
-### 4b. CPCB Chemical Deterioration Classifier (v6)
+### 4b. CPCB Chemical Deterioration Classifier (v6 Repaired)
 
 ![ML Training Pipeline — CPCB Chemical Classifier](./04b-ml-training-cpcb-water.svg)
 
 *Editable source: [04b-ml-training-cpcb-water.mmd](./04b-ml-training-cpcb-water.mmd)*
 
 - **Source Script:** `lifecheckai/backend/app/services/ml_service.py` (`build_station_panel`, `train_water_quality_model`).
-- **Dataset:** `cpcb_groundwater_verified_v1.parquet` (`5,149` verified rows across 2016–2022 & 2024, filtered to `water_source == 'groundwater'`).
-- **Target:** Binary `will_breach_chemical_bis_next_year` (shifted `-1` next observed station-year BIS IS 10500 chemical exceedance across `tds`, `ph` min/max, `fluoride`, `arsenic`, `nitrate`, `bod`, `conductivity`; untested parameters remain `NaN`).
-- **Features (`29`):** `9` current readings + `9` lag-1 readings + `9` year-over-year deltas (`(curr - lag1) / years_elapsed`) + `2` strictly causal cumulative breach rates (`station_breach_rate`, `state_breach_rate`) computed via backward `merge_asof(..., allow_exact_matches=False)`.
-- **Validation & Hyperparameters:** Temporal holdout (`target_year ≤ 2022` → `2024`) + 5-fold station-disjoint `GroupKFold` (breach histories refit inside every fold). `LGBMClassifier(objective="binary", n_estimators=200, learning_rate=0.05, max_depth=5, num_leaves=15, min_child_samples=20, colsample_bytree=0.8, subsample=0.8, subsample_freq=1, reg_lambda=1.0, random_state=42)`.
-- **Verified v6 Metrics (`PRODUCTION_REPAIR_REPORT.md`):**
-  - Temporal Holdout (2024): **ROC-AUC `0.8418`**, **PR-AUC `0.7262`**, **Accuracy `0.7833`**.
-  - 5-Fold Station-Disjoint GroupKFold: **ROC-AUC `0.8454`** (lower than v5's `0.8663`; documented as warranting caution on unseen monitoring stations).
-- **Output Artifact:** `models/water_quality_model.joblib` (`489 KB`, version `water-chemical-lightgbm-v6`).
+- **Dataset:** `cpcb_groundwater_verified_v1.parquet` (`6,813` verified rows after Phase 2 repair of 2019/2020/2022/2024; 2021 kept quarantined; filtered to `water_source == 'groundwater'`).
+- **Target & Features (`29`):** Binary `will_breach_chemical_bis_next_year`; `9` current + `9` lag-1 + `9` YoY deltas + `2` causal backward `merge_asof` breach rates (`station_breach_rate`, `state_breach_rate`).
+- **Phase 2 Retrained v6 Metrics:**
+  - 5-Fold Station-Disjoint GroupKFold: **ROC-AUC `0.8718`** (`+0.0264` over pre-repair `0.8454`).
+  - Temporal Holdout (2024, expanded 1,044-station holdout): **Accuracy `0.7950`** (`+1.17%`), **ROC-AUC `0.8077`**, **PR-AUC `0.7143`**.
+- **Output Artifact:** `models/water_quality_model.joblib` (`632 KB`, version `water-chemical-lightgbm-v6`).
 
 ---
 
-### 4c. Hourly PM2.5 Bias Correction Regressor (v1)
+### 4c. Pan-India Hourly PM2.5 Bias Correction Regressor (v2)
 
 ![ML Training Pipeline — Hourly PM2.5 Bias Model](./04c-ml-training-aqi-bias.svg)
 
 *Editable source: [04c-ml-training-aqi-bias.mmd](./04c-ml-training-aqi-bias.mmd)*
 
-- **Source Script:** `lifecheckai/backend/scripts/train_aqi_bias_model.py`.
-- **Dataset:** Live 60-day aligned hourly observations pairing **OpenAQ v3** fixed ground PM2.5 sensors (`parameter_id=2`, within `25 km`, `≥24` aligned hours/city) across 4 Indian metros (`Delhi`, `Mumbai`, `Bengaluru`, `Chennai`) against **Open-Meteo Copernicus CAMS** air quality + **Open-Meteo Historical Forecast** weather.
-- **Alignment & Features (`11`):** UTC hourly alignment (`floor(period_start + 30 min)`), finite `actual_pm25 ≥ 0`; `4` CAMS pollutants (`pm2_5`, `pm10`, `nitrogen_dioxide`, `ozone`) + `4` weather variables (`temperature_2m`, `relative_humidity_2m`, `wind_speed_10m`, `wind_direction_10m`) + `city_code (0–3)` + cyclical IST (`UTC+5:30`) `local_hour_sin` & `local_hour_cos`.
-- **Target:** Residual `y = actual_pm25 - openmeteo_pm25`.
-- **Validation & Hyperparameters:** Strict chronological `80/20` split across distinct UTC timestamps. `LGBMRegressor(objective="regression_l1", n_estimators=150, num_leaves=15, learning_rate=0.05, reg_lambda=1.0, random_state=42, n_jobs=2)`.
-- **Output Artifact:** `models/aqi_bias_model.joblib` (`219 KB`, version `aqi-pm25-residual-lightgbm-v1`, containing trained booster, trained station coordinates, city codes, and MAE reduction metrics).
+- **Source Script:** `lifecheckai/backend/scripts/train_aqi_bias_model.py` (Phase 1).
+- **Dataset:** `320,987` aligned hourly observations across **24 Indian cities × 22 months** pairing **OpenAQ S3** public PM2.5 archives with **Open-Meteo Copernicus CAMS** (`pm2_5`, `pm10`, `NO2`, `O3`, `SO2`, `CO`, `dust`, `aerosol_optical_depth`) and **Open-Meteo ERA5/Historical Weather** (`temperature_2m`, `relative_humidity_2m`, `wind_speed_10m`, `wind_direction_10m`, `boundary_layer_height`, `surface_pressure`).
+- **Features (`24`, Zero City-ID Leakage):** `8` CAMS aerosol/gas features + `10` meteorological/physics features (`wind_u`, `wind_v`, `ventilation_index = BLH × wind_speed`, `pm_ratio`, etc.) + `6` spatiotemporal features (`latitude`, `longitude`, IST `local_hour` sin/cos, `day_of_year` sin/cos). Target: `y = actual_pm25 - openmeteo_pm25`.
+- **Phase 1 Verified Results (`models/aqi_bias_metrics.json`):**
+  - Chronological `80/20` Holdout MAE: **`26.04 → 19.62 µg/m³` (`-24.6%`)**.
+  - 24-Fold Leave-One-City-Out (LOCO) Spatial CV MAE: **`25.92 → 22.10 µg/m³` (`-14.7%`)**, improving **`21 / 24`** unseen Indian cities (`pan_india_eligible=True`).
+- **Output Artifact:** `models/aqi_bias_model.joblib` (`396 KB`, version `aqi-pm25-residual-lightgbm-v2`).
 
 ---
 
@@ -176,15 +165,15 @@ LifeCheck AI implements **three independent LightGBM model pipelines**, each tra
 All three models follow strict **lazy initialization**, **single-threaded inference** (`num_threads=1`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`), **artifact integrity checks**, and **fail-safe degradation**:
 
 1. **Domestic Borewell Suite (`domestic_water_service.py` & `domestic_water_v3.py`):**
-   - Loaded lazily via `load_store()` under `_LOAD_LOCK`; verifies `domestic_water_suite.joblib` SHA-256 digest against `domestic_water_metrics.json`.
-   - Applies explicit spatial/target gates before inference: `alkalinity` always returns `persistence_fallback`; `iron` requires a measured well within `≤ 15 km`; coordinates `> 25 km` from any well fall back to persistence; `pH` dispatches to v3 monitored-residual (when lag exists) or spatial RFSI (when unmonitored).
-   - Computes native LightGBM TreeSHAP (`pred_contrib=True`) top-3 drivers on `hardness` and `tds`, isotonic calibrated exceedance probabilities (`TDS > 500`, `Chloride > 250`, gated `≤ 25 km`), and empirical signed `p10–p90` residual bands stratified by lag availability (`expm1` inverse; `pH` clipped `0–14`).
+   - Loaded lazily via `load_store()` under `_LOAD_LOCK`; verifies SHA-256 digests of both `domestic_water_suite.joblib` (`5.07 MB`) and `domestic_water_v4_suite.joblib` (`2.41 MB`) against their JSON metric manifests.
+   - Dispatches promoted geophysical v4 regressors for `hardness`, `tds`, `chloride`, and `sulphate`, v3 dual-regime for `pH`, v2 (`≤ 15 km`) for `iron`, and `persistence_fallback` for `alkalinity` or stations `> 25 km` away.
+   - Emits Mondrian conformal `p10–p90` intervals for `chloride`, empirical residual bands for `hardness`/`tds`/`ph`, native TreeSHAP top-3 drivers, v4 calibrated BIS exceedance probabilities (`TDS > 500`, `Chloride > 250`), and Podgorski spatial screening risks (`Uranium`, `Arsenic`, `Fluoride`, `Nitrate`).
 2. **CPCB Chemical Classifier (`ml_service.py`):**
-   - Loaded lazily via `_load_model(mtime_ns)` under `_model_lock`, enforcing version `water-chemical-lightgbm-v6`.
-   - Constructs the 29-feature station-year vector, scores the worst station in the requested state/selection, and extracts native TreeSHAP top-3 log-odds drivers. On load or inference error, marks `deterioration_model_status="unavailable"` while preserving deterministic BIS IS 10500 assessments.
-3. **Hourly PM2.5 Bias Corrector (`open_meteo_service.py`):**
-   - Loaded lazily via `@lru_cache(maxsize=1)` with version check `aqi-pm25-residual-lightgbm-v1`.
-   - Strictly gated to coordinates within `25 km` Haversine distance of one of the 4 trained metro stations; everywhere else (or if the bundle is missing), serves unmodified Open-Meteo CAMS `pm2_5` with `bias_corrected=false`.
+   - Loaded lazily via `_load_model(mtime_ns)` under `_model_lock`, enforcing version `water-chemical-lightgbm-v6` (`632 KB`, trained on `6,813` repaired rows).
+   - Constructs the 29-feature station-year vector, scores the worst station, and extracts native TreeSHAP top-3 drivers; degrades cleanly to deterministic BIS status on error.
+3. **Pan-India Hourly PM2.5 Bias Corrector (`open_meteo_service.py`):**
+   - Loaded lazily via `@lru_cache(maxsize=1)` with version `aqi-pm25-residual-lightgbm-v2` (`396 KB`, `pan_india_eligible=True`).
+   - Runs across the entire India bounding box (`6–38°N`, `68–98°E`), tagging `correction_scope="local_station"` within `≤ 25 km` of the 24 reference stations and `"pan_india"` elsewhere; falls back cleanly to raw CAMS `pm2_5` outside India or when core meteorological fields are missing.
 
 ---
 
@@ -197,7 +186,7 @@ All three models follow strict **lazy initialization**, **single-threaded infere
 The `/water` experience (`GET /api/water/domestic-impact`) separates statistical forecasting (**Layer 1**) from deterministic regulatory and household-impact guidance (**Layer 2**):
 
 - **Spatial Lookup & Confidence Tiers:** `BallTree` Haversine lookup finds the `k=5` nearest CGWB borewells (`20,127` wells), sparse measured-parameter trees (`hardness`, `tds`, `iron`), and nearby CPCB 2024 river stations (`1,499`, surfaced only within `≤ 25 km` as a separate contextual card and **never mixed into drinking-water rules**). Confidence is tiered as `high` (`≤ 10 km`), `medium` (`10–25 km`), or `low` (`> 25 km`, regional fallback with explicit advisory).
-- **Observed Chemistry & Hydrogeological Context:** Inverse-distance-weighted (IDW) observations within `30 km` (`15 km` for iron), enriched with NAQUIM principal aquifer metadata, water-table depth and OLS depletion slope, and IMD 2026 seasonal rainfall context.
+- **Observed Chemistry, Geophysics & Context:** Inverse-distance-weighted (IDW) observations within `30 km` (`15 km` for iron), enriched with NAQUIM principal aquifer metadata, water-table depth and OLS depletion slope, official IMD 0.25° 2009–2025 seasonal rainfall (`100%` coverage), IN-GRES 2025 district extraction stage (`745` districts), CGWB 2025 Pre-Monsoon 2024 exceedance hotspots (`≤ 25 km`, `3,840` wells), and state-level JJM WQMIS rural lab summaries (`34` States/UTs, `6.40M` lab tests + UP E. coli/Total Coliform).
 - **Layer 2 Deterministic Assessment (`utils/domestic_water_rules.py`):** Evaluated on **both** current regional estimates and 1-year ML forecasts across four household dimensions:
   1. **Drinking (BIS IS 10500:2012, Amendments 1–4):** Acceptable vs. permissible limits (including the BIS Sulphate `> 200 mg/L` Mg `≤ 30 mg/L` rule and Uranium `µg/L` scale flag).
   2. **Bathing (Hair & Skin):** Hardness bands (`<60` Soft → `>300` Severely Hard), pH comfort range, and iron irritation.
@@ -225,7 +214,7 @@ Every chat request (`GET /api/ask`, `GET /api/ask/stream`, `POST /api/chat/strea
    - When `false` (active default): routes directly to **Deterministic Grounded Fallback** (`build_fallback_sections` / `_deterministic_template`) preserving all live numbers, alerts, and citations at `₹0` cost.
    - When explicitly enabled (`true`): executes a 12-second-per-provider cascade (`Gemini Primary: gemini-4-hydrogen` → `Gemini Fallback: gemini-3.5-flash-lite` → `Groq: openai/gpt-oss-20b`; `DeepSeek` disabled via `ENABLE_DEEPSEEK=false`), emitting an SSE `reset` event if a stream fails mid-flight before seamlessly falling back to deterministic output.
 
-### Voice Synthesis (`frontend/src/lib/voice.ts`, `app/main.py /api/voice/speak`)
+### Voice Synthesis (`frontend/lib/voice.ts`, `app/main.py /api/voice/speak`)
 
 - **Browser Web Speech API (Default, `₹0`):** `NEXT_PUBLIC_ENABLE_REMOTE_VOICE=0` chunks briefings to `≤ 600` characters and uses local `window.speechSynthesis` (preferring `en-IN` / `en` voices).
 - **Optional Remote ElevenLabs TTS (`POST /api/voice/speak`):** Rate-limited to `10/min` (`SlowAPI`), 6-second timeout, serialized by `_speech_lock`. Before spending any characters, calls `GET /v1/user/subscription` (requiring `user_read` permission) and verifies `tier == "free"` and `remaining >= len(text)`; any `401/403`, non-free tier, or insufficient quota returns HTTP `503` and triggers automatic client fallback to browser speech. Default voice ID is `JBFqnCBsd6RMkjVDRZzb` (`eleven_multilingual_v2`, verified live local HTTP `200`, `28,464`-byte MP3). Gemini TTS (`gemini-3.8-flash-lite-tts`) remains disabled (`ENABLE_GEMINI_TTS=false`).
@@ -242,14 +231,14 @@ Every chat request (`GET /api/ask`, `GET /api/ask/stream`, `POST /api/chat/strea
 
 | Target | Specification | Current Status | Evidence |
 | :--- | :--- | :--- | :--- |
-| **GitHub Actions CI** | `.github/workflows/ci.yml` — Backend (Ubuntu, Python 3.12) + Frontend (Ubuntu, Node 22) | **Verified Passing** | `build_cpcb_index.py --verify` (`5,149` rows), `139` pytest passed, `36` Vitest passed, `tsc`, `eslint`, `next build` (11 routes), 512 MiB swapless cgroup memory test |
+| **GitHub Actions CI** | `.github/workflows/ci.yml` — Backend (Ubuntu, Python 3.12) + Frontend (Ubuntu, Node 22) | **Verified Locally & in CI** | `build_cpcb_index.py --verify` (`6,813` rows), `152` pytest passed, `37` Vitest passed, `tsc`, `eslint`, `next build` (11 routes), 512 MiB swapless cgroup memory test |
 | **Vercel Frontend** | Root `lifecheckai/frontend`, Next.js static prerender, `NEXT_PUBLIC_ENABLE_REMOTE_VOICE=0` | **Verified Live** | Live at `https://life-check-ai.vercel.app` |
 | **Independent Render Free Backend** | `render.yaml` — Oregon, Python `3.12.10`, `512 MiB` RAM, `uvicorn --workers 1`, `/health`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, `AUTO_TRAIN_ON_STARTUP=false`, `ENABLE_SCHEDULER=false` | **Planned / Unverified on Live Render** | Validated in CI using Ubuntu `systemd-run MemoryMax=512M MemorySwapMax=0` (`check_worker_memory.py`: `170.36 MiB` startup RSS, `341.89 MiB` cgroup peak `< 512 MiB`); actual Render service not yet deployed |
 | **Upstash Redis REST** | Optional `UPSTASH_REDIS_REST_URL` / `REDIS_URL`, key prefix `lifecheck:v2:`, atomic Lua (`VOTE_SCRIPT`, `LIST_SCRIPT`), TTLs: snapshots `300s`, presence `30s`, reports `24h` | **Verified Live Locally** (Optional) | Two independent `StateStore` clients verified cross-client readback + TTL; falls back cleanly to in-memory `StateStore` on 15 s circuit breaker |
 
 ### Memory Discipline & Failure Recovery
 
-- **512 MiB Memory Budget:** Deferred imports for `scikit-learn`, `lightgbm`, and `google.genai`; zero station or ML loading at Uvicorn boot; single-threaded PyArrow reads (`use_threads=False`); shared CPCB DataFrame lock to prevent duplicate cold allocations; Zstd Parquet artifacts (`2.80 MB` total) and compressed `.joblib` models (`5.77 MB` total).
+- **512 MiB Memory Budget:** Deferred imports for `scikit-learn`, `lightgbm`, and `google.genai`; zero station or ML loading at Uvicorn boot; single-threaded PyArrow reads (`use_threads=False`); offline geophysical extraction (zero runtime rasters); shared CPCB DataFrame lock to prevent duplicate cold allocations; Zstd Parquet artifacts (`4.00 MB` total) and compressed `.joblib` models (`8.50 MB` total).
 - **Graceful Degradation:** Every external integration degrades without crashing requests — Redis (`15s` circuit breaker → in-memory), OpenAQ (miss/timeout → Open-Meteo CAMS), NDMA SACHET (RSS error → IMD S3 RSS), Open-Meteo (`502/503/504` → 1 automatic retry), ElevenLabs (`401/403/503` → browser `speechSynthesis`), and LLMs (gated/timeout → deterministic grounded template).
 
 ---
@@ -262,11 +251,11 @@ Every chat request (`GET /api/ask`, `GET /api/ask/stream`, `POST /api/chat/strea
 
 | Data Source | Features / Signals Derived | Consuming Model / Rule Engine | Backend Service & Endpoints | Frontend Pages |
 | :--- | :--- | :--- | :--- | :--- |
-| **CGWB Chem/Phys/GWL + NAQUIM + NWIC + IMD 2026** (`borewell_latest_index.parquet`, `borewell_panel.parquet`) | 16 v2 causal features + v3 spatial/ion features + observed IDW + aquifer/GWL/rainfall context | `domestic_water_suite.joblib` (v2 6-target LGBM + v3 pH + TDS/Cl isotonic classifiers) + BIS IS 10500:2012 rules | `domestic_water_service.py` → `GET /api/water/domestic-impact`; `maps_service.py` gazetteer | `/water`, `/dashboard`, `/chat` |
-| **CPCB River 2024 CSV** (`cpcb_river_latest.parquet`) | Nearest surface river station within `≤ 25 km` (DO, BOD, pH, coliform) | Contextual display only (**excluded from drinking rules**) | `domestic_water_service.py` → `GET /api/water/domestic-impact` | `/water` (Separate River Card) |
-| **CPCB 8 Annual CSVs** (`cpcb_groundwater_verified_v1.parquet`, `stations_geocoded.parquet`) | 29 station-year features (9 current, 9 lag-1, 9 YoY, 2 causal `merge_asof` breach rates) + verified historical trends | `water_quality_model.joblib` (`LGBMClassifier v6`) + BIS IS 10500 historical rules | `ml_service.py`, `water_service.py` → `/api/water/{predict,trends,nearby,states,stations,model-metrics,analyze}` | `/water`, `/dashboard`, `/chat` |
+| **CGWB Chem/Phys/GWL + NAQUIM + NWIC + IMD 0.25° (2009–25) + SoilGrids + WorldClim + Coastline** (`borewell_latest_index.parquet`, `borewell_panel.parquet`) | 16 v2 causal + v3 spatial/ion + 26 offline geophysical covariates + observed IDW + aquifer/GWL/rainfall | `domestic_water_suite.joblib` + `domestic_water_v4_suite.joblib` (v4 TH/TDS/Cl/SO4, v3 pH, Mondrian Cl, BIS P, Podgorski screening) + BIS IS 10500:2012 rules | `domestic_water_service.py` → `GET /api/water/domestic-impact`; `maps_service.py` gazetteer | `/water`, `/dashboard`, `/chat` |
+| **CGWB 2025 Hotspots, IN-GRES 2025, JJM WQMIS & CPCB River 2024** (`cgwb_2025_hotspots`, `ingres_district_extraction`, `jjm_rural_supply_context`, `cpcb_river_latest`) | 3,840 Pre-Monsoon 2024 exceedances (`≤ 25 km`), 745-district extraction stage, 34-state rural lab summaries, 1,499 rivers | Podgorski screening calibration + contextual display (**kept strictly separate from household tap pass/fail**) | `domestic_water_service.py` → `GET /api/water/domestic-impact` | `/water` |
+| **CPCB 8 Repaired Annual CSVs** (`cpcb_groundwater_verified_v1.parquet`, `stations_geocoded.parquet`) | 29 station-year features (9 current, 9 lag-1, 9 YoY, 2 causal `merge_asof` breach rates) across `6,813` verified rows (2021 quarantined) | `water_quality_model.joblib` (`LGBMClassifier v6`, CV AUC `0.8718`) + BIS IS 10500 historical rules | `ml_service.py`, `water_service.py` → `/api/water/{predict,trends,nearby,states,stations,model-metrics,analyze}` | `/water`, `/dashboard`, `/chat` |
 | **India Post 2025 GeoParquet** (`india_post_pin_index.parquet`) | 19,312 interior PIN centroids + office/district/state labels | Offline coordinate fallback & autocomplete | `maps_service.py` → `GET /api/location-suggestions` + all city-resolved routes | `/`, `/dashboard`, `/water`, `/map`, `/alerts`, `/chat` |
-| **OpenAQ v3 + Open-Meteo / CAMS** (Live + 60-day historical) | Live PM2.5/PM10/weather + 11 hourly bias features (`4` air, `4` weather, `city_code`, IST `sin/cos`) | `aqi_bias_model.joblib` (`≤ 25 km` of 4 metros) + CPCB NAQI + 2h Safe Window | `openaq_service.py`, `open_meteo_service.py`, `air_service.py`, `weather_service.py` → `/api/{check-safety,check-safety-by-coordinates,forecast,cities/live,cities/aqi}` | `/`, `/dashboard`, `/map`, `/alerts`, `/chat` |
+| **OpenAQ S3 (24 cities × 22m) + Live OpenAQ v3 + Open-Meteo / CAMS** | Live PM2.5/PM10/weather + 24 Pan-India hourly bias features (`8` CAMS aerosols/gases, `10` met/BLH/ventilation, lat/lon, IST hour & DOY sin/cos) | `aqi_bias_model.joblib` (`v2`, Pan-India `-14.7%` LOCO MAE, `21/24` cities) + CPCB NAQI + 2h Safe Window | `openaq_service.py`, `open_meteo_service.py`, `air_service.py`, `weather_service.py` → `/api/{check-safety,check-safety-by-coordinates,forecast,cities/live,cities/aqi}` | `/`, `/dashboard`, `/map`, `/alerts`, `/chat` |
 | **NASA FIRMS (VIIRS) & NDMA SACHET / IMD RSS** | 24h fire detections (FRP, confidence, coords) + CAP/RSS official bulletins | Deterministic hazard filters + grounded chat context | `firms_service.py`, `sachet_service.py`, `gemini_service.py`, `redis_service.py` → `/api/hazards/fires`, `/api/alerts/live`, `/api/chat/stream`, `/realtime/*` | `/map`, `/alerts`, `/chat`, `/dashboard` |
 
 ---
@@ -289,9 +278,9 @@ All **34 API operations** were verified live locally (`HTTP 200`, isolated write
 
 | Decision Area | Chosen Approach | Rationale & Provenance |
 | :--- | :--- | :--- |
-| **Tabular ML Algorithm** | **LightGBM** across all 3 models (GDT regressors + binary classifiers) | **(Documented)** Native handling of missing (`NaN`) chemical readings without fabricating untested parameters, fast single-threaded CPU inference (`num_threads=1`), native exact TreeSHAP (`pred_contrib=True`) without a separate SHAP explainer library, and compact `compress=3` `.joblib` bundles (`5.77 MB` total). **(Inferred)** Avoids PyTorch/TensorFlow memory bloat that would blow past the `512 MiB` Render Free RAM ceiling. |
-| **Hybrid v2/v3 Domestic Promotion** | Promote only v3 `pH` + `TDS > 500` & `Chloride > 250` isotonic classifiers; keep v2 for 5 targets, persistence for `alkalinity`, empirical `p10–p90` bands | **(Documented in `V3_REVIEW.md`)** Every v3 experiment faced frozen temporal + district-disjoint spatial benchmarks; candidates that worsened MAE, had `ECE > 0.10` (`Hardness` `0.150`), had insufficient calibration positives (`Iron`: 2 rows), or produced `14%–211%` wider conformal bands were rejected rather than shipped for novelty. |
-| **Storage & Geospatial Indexing** | **Zstd Parquet** + in-memory `scikit-learn` Haversine `BallTree` | **(Documented)** Offline preprocessing collapses `>600 MB` of raw CSV/GeoJSON files into `2.80 MB` of checked-in serving Parquet files queried in single-digit milliseconds (`11.4 ms` uncached median, `1.97 ms` cached). **(Inferred)** Eliminates any external Postgres/PostGIS database cost or cold-connection latency on free tiers. |
+| **Tabular ML Algorithm** | **LightGBM** across all 4 bundles (point regressors, BIS/CPCB/screening classifiers, Pan-India PM2.5 residual regressor) | **(Documented)** Native handling of missing (`NaN`) chemical readings without fabricating untested parameters, fast single-threaded CPU inference (`num_threads=1`), native exact TreeSHAP (`pred_contrib=True`) without a separate SHAP library, and compact `compress=3` `.joblib` bundles (`8.50 MB` total). **(Inferred)** Avoids PyTorch/TensorFlow memory bloat that would exceed the `512 MiB` Render Free RAM ceiling. |
+| **Gated v2/v3/v4 Domestic Promotion** | Promote Phase 3 v4 geophysical point models (`hardness`, `tds`, `chloride`, `sulphate`), v4 BIS classifiers (`TDS`, `Chloride`), Mondrian `chloride` intervals, and 4 Podgorski spatial screening models; keep v3 `pH`, v2 `iron` (`≤ 15 km`), persistence `alkalinity`, and empirical bands elsewhere | **(Documented in `V3_REVIEW.md` & `domestic_water_v4_metrics.json`)** Every candidate faced frozen temporal + district-disjoint spatial benchmarks; candidates that failed MAE, calibration (`Hardness > 200` `ECE 0.112 > 0.10`), or interval width gates were withheld rather than shipped for novelty. |
+| **Storage & Geospatial Indexing** | **Zstd Parquet** + offline geophysical extraction + in-memory `scikit-learn` Haversine `BallTree` | **(Documented)** Offline preprocessing collapses `>600 MB` of raw CSVs, GeoJSONs, SoilGrids/WorldClim rasters, and official PDFs into `4.00 MB` of checked-in serving Parquets with zero runtime raster overhead. **(Inferred)** Eliminates external PostGIS database cost and cold-connection latency on free tiers. |
 | **Single-Worker Lazy Boot** | `uvicorn --workers 1`, deferred ML/SDK imports, `OPENBLAS_NUM_THREADS=1`, single-threaded PyArrow | **(Documented in `PRODUCTION_REPAIR_REPORT.md` & `render.yaml`)** Keeps Linux cold startup at `170.36 MiB` RSS and concurrent 6-thread cgroup peak at `341.89 MiB`, safely within the `512 MiB` swapless Render Free limit. |
 | **Zero-Billing Mapping & Weather** | **Leaflet + OpenStreetMap** tiles + **Open-Meteo / CAMS** + **OpenAQ v3** | **(Documented)** Removes mandatory Google Cloud billing (Maps, Weather, Pollen) and SpaceTimeDB while maintaining pan-India coverage, clear attribution, and explicit disclosure when Indian pollen data is unsupported (`None`). |
 | **Strict Free-Tier LLM & Voice Gating** | `LLM_FREE_TIER_CONFIRMED=false` + deterministic grounded chat; browser `speechSynthesis` default + ElevenLabs `/v1/user/subscription` pre-flight check | **(Documented in `PRODUCTION_REPAIR_REPORT.md`)** Prevents accidental paid usage when provider APIs lack billing-tier endpoints (Gemini/Groq) and protects ElevenLabs free credits (`10,000` chars) against permission/quota errors with zero user-facing downtime. |

@@ -306,8 +306,3 @@ export function generateTelemetryReport(): TelemetryReport {
     };
   }
 }
-
-/** Return the current session's experiment version. */
-export function getExperimentVersion(): ExperimentVersion {
-  return getOrCreateSession().version;
-}

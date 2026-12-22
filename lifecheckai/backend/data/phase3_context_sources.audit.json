@@ -1,0 +1,36 @@
+{
+  "ingres_2025": {
+    "source_pdf": "1762513884655822300file.pdf",
+    "districts": 745,
+    "states": 36,
+    "stage_non_null": 745,
+    "categories": {
+      "Safe": 553,
+      "Over-Exploited": 94,
+      "Semi-Critical": 74,
+      "Critical": 21,
+      "Saline": 3
+    },
+    "artifact_bytes": 39864
+  },
+  "jjm_wqmis": {
+    "states_uts": 34,
+    "total_lab_samples_latest_fy": 6396322,
+    "total_contaminated_latest_fy": 161102,
+    "up_microbial_summary": {
+      "e_coli": {
+        "total_tests": 246754,
+        "villages_tested": 52700,
+        "contaminated_found": 1082,
+        "contamination_rate_pct": 0.438
+      },
+      "total_coliform": {
+        "total_tests": 244653,
+        "villages_tested": 52499,
+        "contaminated_found": 1513,
+        "contamination_rate_pct": 0.618
+      }
+    },
+    "artifact_bytes": 8771
+  }
+}

@@ -10,12 +10,6 @@ export interface SpeakOptions {
   volume?: number;
 }
 
-export interface AudioAnalyzerState {
-  isPlaying: boolean;
-  frequency: Uint8Array;
-  dataArray: Uint8Array;
-}
-
 interface BriefingData {
   city: string;
   overall?: { verdict?: string; summary?: string };

@@ -4,47 +4,45 @@ flowchart TB
     classDef proc fill:#e0f2fe,stroke:#0284c7,color:#0f172a,stroke-width:1.5px
     classDef reject fill:#fee2e2,stroke:#dc2626,color:#0f172a,stroke-width:1.5px
     classDef out fill:#dcfce7,stroke:#059669,color:#0f172a,stroke-width:1.5px
-    classDef unused fill:#f1f5f9,stroke:#94a3b8,color:#475569,stroke-dasharray: 5 5,stroke-width:1.5px
 
-    subgraph P1["Pipeline 1: Pan-India Borewell & River Store (scripts/build_pan_india_water_store.py)"]
+    subgraph P1["Pipeline 1: Pan-India Borewell, Geophysics & Context Stores (Phase 2 & 3)"]
         direction LR
         subgraph P1_RAW["Raw Local Sources (backend/data/raw/)"]
             direction TB
-            R_CGWB["CGWB Chemical (31 CSVs · 38.0 MB)<br/>+ Physical (31 CSVs · 19.1 MB)<br/>+ Quarterly GWL (31 CSVs · 22.8 MB)"]:::raw
-            R_GEO["NAQUIM Aquifer GeoJSON (134.2 MB)<br/>NWIC District GeoJSON (168.4 MB)<br/>IMD 2026 Daily Rainfall CSV (13.6 MB)"]:::raw
-            R_RIV["CPCB River CSVs (13 files, 2012–2024)<br/>Only 2024 used (gee_stations_2024.csv)"]:::raw
-            R_UNUSED["Unused Raw Files:<br/>state_NWIC (49.7 MB) · subdistrict_NWIC (315 MB)<br/>rainfall_statewise · river 2012–2023"]:::unused
+            R_CGWB["CGWB Chemical (31 CSVs · 38 MB)<br/>+ Physical (19 MB) + GWL (23 MB)<br/>+ CGWB 2025 Annual Report PDF (83 pp)"]:::raw
+            R_GEO["NAQUIM Aquifers (134 MB) · NWIC Districts (168 MB)<br/>IMD 0.25° Daily Gridded Rain (2009–2025)<br/>Natural Earth 1:10m Coast · SoilGrids 5km (9 layers)<br/>WorldClim 2.1 SRTM + Bioclim · IN-GRES 2025 · JJM"]:::raw
+            R_RIV["CPCB River 2024 CSV (gee_stations_2024.csv)"]:::raw
         end
 
-        subgraph P1_PROC["Cleaning, Spatial Joins & Feature Enrichment"]
+        subgraph P1_PROC["Offline Cleaning, Spatial Joins & Geophysical Extraction"]
             direction TB
-            C1["1. Clean & Normalize:<br/>Filter year ≥ 2010 · India bbox (6–38°N, 68–98°E)<br/>Range clip (pH 3–12, TDS ≤ 100k, As ≤ 10)<br/>Canonical state/district aliases → station_key"]:::proc
-            C2["2. Spatial & Causal Temporal Joins:<br/>EPSG:7755 within + 5km edge (99.935% aquifer)<br/>BallTree ≤25km GWL + District fallback (100%)<br/>Causal prior_year GWL · OLS slope (16,914 wells)"]:::proc
-            J1["Excluded / Absent Fields:<br/>Nitrate & Fluoride absent in CGWB exports<br/>IMD 2026 rainfall excluded from ML training<br/>Out-of-range measurements nulled"]:::reject
+            C1["build_pan_india_water_store.py:<br/>Year ≥ 2010 · India bbox · Range clips<br/>EPSG:7755 Aquifers (99.935%) · GWL (100%)<br/>IMD 0.25° Annual Rain 2009–2025 (100% coverage)"]:::proc
+            C2["extract_phase3_geophysics.py & Context Builders:<br/>26 offline geophysical cols (100% SoilGrids IGH,<br/>WorldClim EPSG:4326, Coastline, IMD climatology)<br/>CGWB 2025 Hotspots · IN-GRES 2025 · JJM WQMIS"]:::proc
+            J1["Honest Boundaries:<br/>CGWB WRIS lacks Nitrate/Fluoride columns<br/>JJM is state-level rural lab summary<br/>All heavy rasters stay offline (0 runtime overhead)"]:::reject
             C1 --> C2
             C1 -.-> J1
         end
 
-        subgraph P1_OUT["Zstd Parquet Artifacts"]
+        subgraph P1_OUT["Zstd Serving Parquet Artifacts"]
             direction TB
             O_PANEL["borewell_panel.parquet (Local Only)<br/>108,511 rows · 50 cols · 3.35 MB"]:::out
-            O_LATEST["borewell_latest_index.parquet (Serving)<br/>20,127 wells · 31 states · 68 cols · 1.66 MB"]:::out
-            O_RIVER["cpcb_river_latest.parquet (Serving)<br/>1,499 stations (2024) · 23 cols · 107 KB"]:::out
+            O_LATEST["borewell_latest_index.parquet (Serving)<br/>20,127 wells × 94 cols · 2.67 MB"]:::out
+            O_CTX["Phase 2–3 Context Parquets (Serving):<br/>cgwb_2025_hotspots (3,840 wells · 96 KB)<br/>ingres_district_extraction (745 dist · 40 KB)<br/>jjm_rural_supply_context (34 states · 9 KB)<br/>cpcb_river_latest (1,499 stations · 107 KB)"]:::out
         end
 
         R_CGWB --> C1
         R_GEO --> C2
-        C2 --> O_PANEL
-        C2 --> O_LATEST
-        R_RIV --> O_RIVER
+        C1 --> O_PANEL
+        C2 --> O_LATEST & O_CTX
+        R_RIV --> O_CTX
     end
 
-    subgraph P2["Pipeline 2: CPCB Verified Groundwater Index (scripts/build_cpcb_index.py)"]
+    subgraph P2["Pipeline 2: CPCB Verified Groundwater Index (Phase 2 Repaired · build_cpcb_index.py)"]
         direction LR
-        R_CPCB["8 Annual CPCB CSVs<br/>(2016–2022, 2024)<br/>water_quality_clean_*.csv"]:::raw
-        C_CPCB["Validation & Shift Quarantine:<br/>pH 0–14 · Temp -5–100°C · Min≤Mean≤Max<br/>Fix: Alipur Stn 3477 (2018 PDF p.12)<br/>CI Verified (--verify)"]:::proc
-        J_CPCB["Quarantined in .audit.json:<br/>2019: 425 pH-in-EC · 2020: 150 TDS-in-F<br/>2021: 1,901 pH, 1,244 TDS, 1,532 temp<br/>2024: 97 low-TDS/EC, 17 pH-in-temp<br/>Delhi 2021 pH/TDS remain null"]:::reject
-        O_CPCB["cpcb_groundwater_verified_v1.parquet<br/>5,149 rows · 39 cols · 259 KB<br/>+ .audit.json"]:::out
+        R_CPCB["8 Annual CPCB CSVs (2016–2022, 2024)<br/>2019, 2020, 2022, 2024 Repaired from<br/>Official cpcb.gov.in State GW PDFs"]:::raw
+        C_CPCB["Validation & Shift Quarantine:<br/>pH 0–14 · Temp -5–100°C · Min≤Mean≤Max<br/>0 shift rows on repaired years<br/>CI Verified (--verify)"]:::proc
+        J_CPCB["Honest Quarantine (.audit.json):<br/>2021 kept quarantined (cpcb.gov.in serves<br/>Lakes PDF under 2021 GW link)<br/>Delhi 2021 pH/TDS remain null"]:::reject
+        O_CPCB["cpcb_groundwater_verified_v1.parquet<br/>6,813 rows (+1,664) · 39 cols · 307 KB<br/>+ .audit.json"]:::out
         R_CPCB --> C_CPCB --> O_CPCB
         C_CPCB -.-> J_CPCB
     end

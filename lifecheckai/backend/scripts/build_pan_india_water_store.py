@@ -1,4 +1,4 @@
-﻿import re
+import re
 from collections import defaultdict
 from pathlib import Path
 from uuid import uuid4
@@ -362,6 +362,36 @@ def add_geography(stations):
 
 
 def add_rainfall(stations):
+    grid_path = RAW / "imd_rainfall" / "imd_rf25_annual_grid_2009_2025.parquet"
+    if grid_path.is_file():
+        grid = pd.read_parquet(grid_path)
+        cells = grid[["grid_lat", "grid_lon"]].drop_duplicates().reset_index(drop=True)
+        cells["cell_id"] = np.arange(len(cells), dtype=np.int32)
+        grid = grid.merge(cells, on=["grid_lat", "grid_lon"], how="left")
+        latest_year = int(grid["year"].max())
+        clim = (
+            grid.loc[grid["year"].lt(latest_year)]
+            .groupby("cell_id", as_index=False)["annual_rain_mm"]
+            .mean()
+            .rename(columns={"annual_rain_mm": "cumulative_normal_mm"})
+        )
+        latest = (
+            grid.loc[grid["year"].eq(latest_year), ["cell_id", "annual_rain_mm", "monsoon_jjas_rain_mm"]]
+            .rename(columns={"annual_rain_mm": "cumulative_actual_mm"})
+            .merge(clim, on="cell_id", how="left")
+        )
+        latest["rainfall_departure_pct"] = (
+            100.0 * (latest["cumulative_actual_mm"] - latest["cumulative_normal_mm"])
+            / np.maximum(latest["cumulative_normal_mm"], 1.0)
+        ).astype("float32")
+        latest["imd_date"] = pd.Timestamp(f"{latest_year}-12-31")
+        tree = BallTree(np.radians(cells[["grid_lat", "grid_lon"]].to_numpy(dtype=float)), metric="haversine")
+        _, idx = tree.query(np.radians(stations[["lat", "lon"]].to_numpy(dtype=float)), k=1)
+        matched = latest.set_index("cell_id").reindex(cells["cell_id"].to_numpy()[idx[:, 0]]).reset_index(drop=True)
+        matched.index = stations.index
+        print(f"IMD 0.25° gridded rainfall matched: {matched['imd_date'].notna().mean():.2%} (as of {latest_year}-12-31)")
+        return stations.join(matched[["imd_date", *RAIN_FIELDS]])
+
     path = RAW / "imd_rainfall" / "rainfall_districtwise_daily_imd.csv"
     rain, _ = extract(read_source(path), RAIN, set(RAIN), path.name)
     rain["imd_date"] = rainfall_date(rain["sample_date"])

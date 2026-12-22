@@ -1,0 +1,523 @@
+{
+  "model_version": "aqi-pm25-residual-lightgbm-v2",
+  "trained_at": "2026-12-22T06:57:18.101350+00:00",
+  "feature_columns": [
+    "pm2_5",
+    "pm10",
+    "nitrogen_dioxide",
+    "ozone",
+    "sulphur_dioxide",
+    "carbon_monoxide",
+    "dust",
+    "aerosol_optical_depth",
+    "temperature_2m",
+    "relative_humidity_2m",
+    "wind_speed_10m",
+    "wind_direction_10m",
+    "boundary_layer_height",
+    "surface_pressure",
+    "wind_u",
+    "wind_v",
+    "ventilation_index",
+    "pm_ratio",
+    "latitude",
+    "longitude",
+    "local_hour_sin",
+    "local_hour_cos",
+    "day_of_year_sin",
+    "day_of_year_cos"
+  ],
+  "target": "actual_pm25 - openmeteo_pm25",
+  "data_source": "OpenAQ public AWS S3 archive (openaq-data-archive) + Open-Meteo CAMS & Historical Forecast",
+  "time_alignment": "Nearest UTC model hour to each OpenAQ measurement timestamp (+30 min floor)",
+  "years": [
+    2025,
+    2026
+  ],
+  "window_start_utc": "2025-02-18T20:00:00+00:00",
+  "window_end_utc_exclusive": "2026-12-22T00:00:00+00:00",
+  "pan_india_eligible": true,
+  "stations": {
+    "Bengaluru": {
+      "location_id": 5548,
+      "station_name": "BTM Layout, Bengaluru - CPCB-3379546",
+      "distance_km": 6.46,
+      "latitude": 12.913522,
+      "longitude": 77.59508,
+      "matched_hours": 11003,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Delhi": {
+      "location_id": 17,
+      "station_name": "R K Puram, Delhi - DPCC-3379481",
+      "distance_km": 6.03,
+      "latitude": 28.563262,
+      "longitude": 77.186937,
+      "matched_hours": 14230,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Mumbai": {
+      "location_id": 6943,
+      "station_name": "Mahape, Navi Mumbai - MPCB-3379611",
+      "distance_km": 14.41,
+      "latitude": 19.113505,
+      "longitude": 73.008978,
+      "matched_hours": 12881,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Chennai": {
+      "location_id": 2586,
+      "station_name": "Manali, Chennai - CPCB-3379580",
+      "distance_km": 9.14,
+      "latitude": 13.164544,
+      "longitude": 80.26285,
+      "matched_hours": 12875,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Kolkata": {
+      "location_id": 5614,
+      "station_name": "Padmapukur, Howrah - WBPCB-3379502",
+      "distance_km": 8.65,
+      "latitude": 22.568732,
+      "longitude": 88.279728,
+      "matched_hours": 13985,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Pune": {
+      "location_id": 11609,
+      "station_name": "Mhada Colony, Pune - IITM-3379675",
+      "distance_km": 9.5,
+      "latitude": 18.57304,
+      "longitude": 73.927715,
+      "matched_hours": 13983,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Hyderabad": {
+      "location_id": 407,
+      "station_name": "Zoo Park, Hyderabad - TSPCB-3379572",
+      "distance_km": 5.42,
+      "latitude": 17.349694,
+      "longitude": 78.451437,
+      "matched_hours": 13346,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Ahmedabad": {
+      "location_id": 5631,
+      "station_name": "Maninagar, Ahmedabad - GPCB-3379582",
+      "distance_km": 3.05,
+      "latitude": 23.002657,
+      "longitude": 72.591912,
+      "matched_hours": 13786,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Jaipur": {
+      "location_id": 5612,
+      "station_name": "Shastri Nagar, Jaipur - RSPCB-3379491",
+      "distance_km": 7.0,
+      "latitude": 26.950293,
+      "longitude": 75.730943,
+      "matched_hours": 13875,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-17T12:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Lucknow": {
+      "location_id": 2456,
+      "station_name": "Talkatora District Industries Center, Lucknow - CPCB-3379571",
+      "distance_km": 5.59,
+      "latitude": 26.833997,
+      "longitude": 80.891736,
+      "matched_hours": 14375,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Patna": {
+      "location_id": 5652,
+      "station_name": "IGSC Planetarium Complex, Patna - BSPCB-3379543",
+      "distance_km": 0.0,
+      "latitude": 25.5941,
+      "longitude": 85.1376,
+      "matched_hours": 11618,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Chandigarh": {
+      "location_id": 10914,
+      "station_name": "Sector-25, Chandigarh - CPCC-3379620",
+      "distance_km": 2.56,
+      "latitude": 30.751462,
+      "longitude": 76.762879,
+      "matched_hours": 13113,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Kanpur": {
+      "location_id": 5662,
+      "station_name": "Nehru Nagar, Kanpur - UPPCB-3379564",
+      "distance_km": 2.44,
+      "latitude": 26.470314,
+      "longitude": 80.322986,
+      "matched_hours": 14097,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Varanasi": {
+      "location_id": 5590,
+      "station_name": "Ardhali Bazar, Varanasi - UPPCB-3379561",
+      "distance_km": 7.54,
+      "latitude": 25.350599,
+      "longitude": 82.908307,
+      "matched_hours": 13923,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Bhopal": {
+      "location_id": 5632,
+      "station_name": "Sector-D Industrial Area, Mandideep - MPPCB-3379497",
+      "distance_km": 19.64,
+      "latitude": 23.10844,
+      "longitude": 77.511428,
+      "matched_hours": 13379,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T10:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Indore": {
+      "location_id": 5603,
+      "station_name": "Sector-2 Industrial Area, Pithampur - MPPCB-3379496",
+      "distance_km": 21.49,
+      "latitude": 22.624758,
+      "longitude": 75.675238,
+      "matched_hours": 14311,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Nagpur": {
+      "location_id": 5621,
+      "station_name": "Opp GPO Civil Lines, Nagpur - MPCB-3379577",
+      "distance_km": 3.86,
+      "latitude": 21.152875,
+      "longitude": 79.051753,
+      "matched_hours": 14472,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Guwahati": {
+      "location_id": 10903,
+      "station_name": "Railway Colony, Guwahati - APCB-3379594",
+      "distance_km": 6.07,
+      "latitude": 26.181742,
+      "longitude": 91.78063,
+      "matched_hours": 13182,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T17:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Bhubaneswar": {
+      "location_id": 3409505,
+      "station_name": "Lingraj Mandir, Bhubaneswar - OSPCB-3379915",
+      "distance_km": 6.28,
+      "latitude": 20.24079,
+      "longitude": 85.836784,
+      "matched_hours": 13950,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Visakhapatnam": {
+      "location_id": 5628,
+      "station_name": "GVM Corporation, Visakhapatnam - APPCB-3379558",
+      "distance_km": 10.31,
+      "latitude": 17.722682,
+      "longitude": 83.308197,
+      "matched_hours": 13920,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Kochi": {
+      "location_id": 6966,
+      "station_name": "Udyogamandal, Eloor - Kerala PCB-3379604",
+      "distance_km": 16.26,
+      "latitude": 10.073232,
+      "longitude": 76.302765,
+      "matched_hours": 10277,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Surat": {
+      "location_id": 3409371,
+      "station_name": "Science Center, Surat - SMC-3379793",
+      "distance_km": 3.7,
+      "latitude": 21.170046,
+      "longitude": 72.795405,
+      "matched_hours": 13297,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Amritsar": {
+      "location_id": 5551,
+      "station_name": "Golden Temple, Amritsar - PPCB-3379556",
+      "distance_km": 1.61,
+      "latitude": 31.62,
+      "longitude": 74.876512,
+      "matched_hours": 14097,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    },
+    "Raipur": {
+      "location_id": 3409361,
+      "station_name": "AIIMS, Raipur - CECB-3379784",
+      "distance_km": 5.31,
+      "latitude": 21.258815,
+      "longitude": 81.578979,
+      "matched_hours": 13012,
+      "first_utc": "2025-02-18T20:00:00+00:00",
+      "last_utc": "2026-12-18T18:00:00+00:00",
+      "blh_coverage_pct": 100.0
+    }
+  },
+  "skipped_cities": {},
+  "metrics": {
+    "raw_mae": 26.0358,
+    "corrected_mae": 19.6222,
+    "mae_reduction_pct": 24.63,
+    "train_samples": 256671,
+    "test_samples": 64316,
+    "total_samples": 320987,
+    "train_last_utc": "2026-08-04T20:00:00+00:00",
+    "test_first_utc": "2026-08-04T21:00:00+00:00",
+    "spatial_cv": {
+      "n_cities": 24,
+      "cities_improved": 21,
+      "improved_fraction": 0.875,
+      "raw_mae": 25.918,
+      "corrected_mae": 22.097,
+      "mae_reduction_pct": 14.74,
+      "per_city": {
+        "Nagpur": {
+          "samples": 14472,
+          "raw_mae": 17.336,
+          "corrected_mae": 17.284,
+          "mae_reduction_pct": 0.3,
+          "improved": true
+        },
+        "Lucknow": {
+          "samples": 14375,
+          "raw_mae": 25.928,
+          "corrected_mae": 20.512,
+          "mae_reduction_pct": 20.89,
+          "improved": true
+        },
+        "Indore": {
+          "samples": 14311,
+          "raw_mae": 27.885,
+          "corrected_mae": 18.07,
+          "mae_reduction_pct": 35.2,
+          "improved": true
+        },
+        "Delhi": {
+          "samples": 14230,
+          "raw_mae": 63.629,
+          "corrected_mae": 49.87,
+          "mae_reduction_pct": 21.62,
+          "improved": true
+        },
+        "Kanpur": {
+          "samples": 14097,
+          "raw_mae": 26.168,
+          "corrected_mae": 21.49,
+          "mae_reduction_pct": 17.88,
+          "improved": true
+        },
+        "Amritsar": {
+          "samples": 14097,
+          "raw_mae": 35.072,
+          "corrected_mae": 25.712,
+          "mae_reduction_pct": 26.69,
+          "improved": true
+        },
+        "Kolkata": {
+          "samples": 13985,
+          "raw_mae": 19.95,
+          "corrected_mae": 14.508,
+          "mae_reduction_pct": 27.28,
+          "improved": true
+        },
+        "Pune": {
+          "samples": 13983,
+          "raw_mae": 24.705,
+          "corrected_mae": 21.349,
+          "mae_reduction_pct": 13.59,
+          "improved": true
+        },
+        "Bhubaneswar": {
+          "samples": 13950,
+          "raw_mae": 17.407,
+          "corrected_mae": 16.536,
+          "mae_reduction_pct": 5.0,
+          "improved": true
+        },
+        "Varanasi": {
+          "samples": 13923,
+          "raw_mae": 26.774,
+          "corrected_mae": 19.889,
+          "mae_reduction_pct": 25.71,
+          "improved": true
+        },
+        "Visakhapatnam": {
+          "samples": 13920,
+          "raw_mae": 15.585,
+          "corrected_mae": 24.492,
+          "mae_reduction_pct": -57.15,
+          "improved": false
+        },
+        "Jaipur": {
+          "samples": 13875,
+          "raw_mae": 23.983,
+          "corrected_mae": 15.328,
+          "mae_reduction_pct": 36.09,
+          "improved": true
+        },
+        "Ahmedabad": {
+          "samples": 13786,
+          "raw_mae": 22.682,
+          "corrected_mae": 19.344,
+          "mae_reduction_pct": 14.72,
+          "improved": true
+        },
+        "Bhopal": {
+          "samples": 13379,
+          "raw_mae": 45.971,
+          "corrected_mae": 36.132,
+          "mae_reduction_pct": 21.4,
+          "improved": true
+        },
+        "Hyderabad": {
+          "samples": 13346,
+          "raw_mae": 20.047,
+          "corrected_mae": 18.322,
+          "mae_reduction_pct": 8.6,
+          "improved": true
+        },
+        "Surat": {
+          "samples": 13297,
+          "raw_mae": 28.121,
+          "corrected_mae": 25.779,
+          "mae_reduction_pct": 8.33,
+          "improved": true
+        },
+        "Guwahati": {
+          "samples": 13182,
+          "raw_mae": 29.264,
+          "corrected_mae": 27.603,
+          "mae_reduction_pct": 5.68,
+          "improved": true
+        },
+        "Chandigarh": {
+          "samples": 13113,
+          "raw_mae": 22.894,
+          "corrected_mae": 18.65,
+          "mae_reduction_pct": 18.54,
+          "improved": true
+        },
+        "Raipur": {
+          "samples": 13012,
+          "raw_mae": 27.92,
+          "corrected_mae": 25.995,
+          "mae_reduction_pct": 6.89,
+          "improved": true
+        },
+        "Mumbai": {
+          "samples": 12881,
+          "raw_mae": 19.686,
+          "corrected_mae": 20.821,
+          "mae_reduction_pct": -5.76,
+          "improved": false
+        },
+        "Chennai": {
+          "samples": 12875,
+          "raw_mae": 17.891,
+          "corrected_mae": 17.545,
+          "mae_reduction_pct": 1.93,
+          "improved": true
+        },
+        "Patna": {
+          "samples": 11618,
+          "raw_mae": 28.528,
+          "corrected_mae": 20.969,
+          "mae_reduction_pct": 26.49,
+          "improved": true
+        },
+        "Bengaluru": {
+          "samples": 11003,
+          "raw_mae": 11.85,
+          "corrected_mae": 15.35,
+          "mae_reduction_pct": -29.53,
+          "improved": false
+        },
+        "Kochi": {
+          "samples": 10277,
+          "raw_mae": 16.934,
+          "corrected_mae": 15.653,
+          "mae_reduction_pct": 7.56,
+          "improved": true
+        }
+      }
+    },
+    "pan_india_eligible": true,
+    "feature_importance_gain_share": {
+      "pm2_5": 0.1652,
+      "latitude": 0.1497,
+      "longitude": 0.1276,
+      "surface_pressure": 0.1167,
+      "day_of_year_cos": 0.0997,
+      "relative_humidity_2m": 0.0587,
+      "aerosol_optical_depth": 0.0584,
+      "day_of_year_sin": 0.0461,
+      "sulphur_dioxide": 0.0294,
+      "pm10": 0.0262,
+      "nitrogen_dioxide": 0.0189,
+      "carbon_monoxide": 0.016,
+      "temperature_2m": 0.0148,
+      "pm_ratio": 0.0116,
+      "local_hour_sin": 0.0115,
+      "dust": 0.0088,
+      "boundary_layer_height": 0.0081,
+      "local_hour_cos": 0.0072,
+      "wind_u": 0.0063,
+      "ozone": 0.0055,
+      "wind_v": 0.0045,
+      "wind_direction_10m": 0.0044,
+      "ventilation_index": 0.0026,
+      "wind_speed_10m": 0.0022
+    }
+  },
+  "artifact_bytes": 396033
+}

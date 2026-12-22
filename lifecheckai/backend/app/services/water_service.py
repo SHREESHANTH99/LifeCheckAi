@@ -348,10 +348,6 @@ def get_state_catalog() -> list[dict]:
     return sorted(states, key=lambda item: item["name"].lower())
 
 
-def get_available_states() -> list[str]:
-    return [state["name"] for state in get_state_catalog()]
-
-
 def resolve_state_name(place: str | None, formatted_address: str | None = None) -> str | None:
     state_lookup = _state_lookup()
 
@@ -455,10 +451,6 @@ def get_station_options(state: str) -> list[dict]:
 
     stations = _station_catalog_by_state().get(resolved_state, [])
     return [_station_preview(station, include_distance=False) for station in stations]
-
-
-def get_stations_for_state(state: str) -> list[str]:
-    return [station["name"] for station in get_station_options(state)]
 
 
 def _rank_stations(state: str, queries: list[str], limit: int = 12) -> list[dict]:
@@ -650,29 +642,6 @@ def select_records_by_coordinates(lat: float, lon: float) -> dict | None:
             "coordinate_source": selected.coordinate_source,
         },
     )
-
-
-def get_all_records() -> list[dict]:
-    frame = get_water_dataframe()
-    if frame.empty:
-        return []
-
-    records: list[dict] = []
-    for row in frame.itertuples(index=False):
-        records.append(
-            {
-                "year": int(row.Year),
-                "state": str(row.State),
-                "location": str(row.Monitoring_Location),
-                "station_id": str(row.station_key),
-                "station_code": str(row.Station_Code) if row.Station_Code else None,
-                **{
-                    parameter: _safe_float(getattr(row, column))
-                    for parameter, column in PARAMETER_COLUMN_MAP.items()
-                },
-            }
-        )
-    return records
 
 
 def get_state_data(place: str, formatted_address: str | None = None) -> list[dict]:

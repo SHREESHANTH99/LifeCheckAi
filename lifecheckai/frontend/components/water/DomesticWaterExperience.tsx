@@ -6,9 +6,27 @@ import { ApiError } from "@/lib/api/client";
 import { getDomesticWater, type DomesticWater, type DomesticWaterQuery } from "@/lib/api/domesticWater";
 import { searchIndianLocations } from "@/lib/api/safety";
 import { SearchBar } from "@/components/ui/SearchBar";
-import { DomesticWaterChemistry } from "./DomesticWaterChemistry";
+import { DomesticWaterChemistry, DomesticWaterVisualSummary } from "./DomesticWaterChemistry";
 import { DomesticWaterProvenance, SurfaceRiverCard } from "./DomesticWaterSources";
+import { formatFeatureLabel, readingNumber } from "./domesticWaterDisplay";
 import { HouseholdImpact } from "./HouseholdImpact";
+
+const hotspotLabels: Record<string, string> = {
+  nitrate: "Nitrate",
+  fluoride: "Fluoride",
+  arsenic_ug_l: "Arsenic",
+  uranium_ug_l: "Uranium",
+  iron: "Iron",
+  manganese: "Manganese",
+  lead: "Lead",
+  ec: "Electrical conductivity",
+};
+
+const riskBandStyles = {
+  elevated: "border-danger/35 bg-danger/10 text-danger",
+  moderate: "border-warning/35 bg-warning/10 text-warning",
+  low: "border-safe/35 bg-safe/10 text-safe",
+};
 
 const cities = ["Delhi", "Bengaluru", "Jaipur", "Chennai", "Hyderabad", "Jabalpur"];
 type Search = { label: string; query: DomesticWaterQuery };
@@ -173,6 +191,7 @@ export function DomesticWaterExperience({ initialCity }: { initialCity: string }
           )}
 
           <DomesticWaterProvenance report={visible.report} />
+          <DomesticWaterVisualSummary report={visible.report} />
           <HouseholdImpact report={visible.report} />
 
           {Object.keys(visible.report.exceedance_probabilities ?? {}).length > 0 && (
@@ -213,6 +232,88 @@ export function DomesticWaterExperience({ initialCity }: { initialCity: string }
             </section>
           )}
 
+          {Object.keys(visible.report.regional_screening_risks ?? {}).length > 0 && (
+            <section
+              aria-labelledby="geogenic-screening-risk"
+              className="space-y-4 rounded-card border border-border-default bg-bg-card p-5 shadow-card sm:p-6"
+            >
+              <div>
+                <h2 id="geogenic-screening-risk" className="text-lg font-semibold text-text-primary">
+                  Regional geogenic screening risk
+                </h2>
+                <p className="mt-1 text-sm leading-relaxed text-text-secondary">
+                  Hydrogeological risk prior calibrated against CGWB 2025 hotspots using soil, climate, coastline,
+                  aquifer, and extraction covariates. Regional screening only—not a household tap test.
+                </p>
+              </div>
+              <ul className="grid gap-4 sm:grid-cols-2">
+                {Object.values(visible.report.regional_screening_risks ?? {}).map((risk) => {
+                  const percent = Math.round(risk.screening_probability * 100);
+                  return (
+                    <li key={risk.parameter} className="space-y-2 rounded-xl border border-border-default bg-bg-secondary/50 p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span className="font-medium text-text-primary">{risk.label}</span>
+                        <div className="flex items-center gap-2">
+                          <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold capitalize ${riskBandStyles[risk.risk_band]}`}>
+                            {risk.risk_band}
+                          </span>
+                          <span className="font-mono text-sm font-semibold tabular-nums text-text-primary">{percent}%</span>
+                        </div>
+                      </div>
+                      <meter
+                        aria-label={risk.label}
+                        min={0}
+                        max={1}
+                        value={risk.screening_probability}
+                        className="block h-2 w-full overflow-hidden rounded-full appearance-none [&::-moz-meter-bar]:bg-accent-primary [&::-webkit-meter-bar]:rounded-full [&::-webkit-meter-bar]:border-0 [&::-webkit-meter-bar]:bg-bg-primary [&::-webkit-meter-optimum-value]:rounded-full [&::-webkit-meter-optimum-value]:bg-accent-primary"
+                      />
+                      <p className="text-xs leading-relaxed text-text-secondary">
+                        District-CV ROC-AUC {risk.district_cv_roc_auc.toFixed(2)}
+                        {risk.top_drivers.length > 0
+                          ? ` · Key drivers: ${risk.top_drivers.slice(0, 3).map(formatFeatureLabel).join(", ")}`
+                          : ""}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
+          {(visible.report.cgwb_2025_hotspots?.length ?? 0) > 0 && (
+            <section
+              aria-labelledby="cgwb-hotspots"
+              className="space-y-3 rounded-card border border-border-default bg-bg-card p-5 shadow-card sm:p-6"
+            >
+              <div>
+                <h2 id="cgwb-hotspots" className="text-lg font-semibold text-text-primary">
+                  Verified CGWB 2025 exceedances within 25 km
+                </h2>
+                <p className="mt-1 text-sm text-text-secondary">
+                  Pre-Monsoon 2024 borewell samples exceeding BIS IS 10500 limits reported in CGWB 2025 Annexures.
+                </p>
+              </div>
+              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {(visible.report.cgwb_2025_hotspots ?? []).map((spot) => (
+                  <li key={spot.parameter} className="rounded-xl border border-border-default bg-bg-secondary/50 p-3.5 text-sm tabular-nums">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-semibold text-text-primary">{hotspotLabels[spot.parameter] ?? spot.parameter}</span>
+                      <span className="font-mono text-xs text-warning">
+                        {spot.wells_within_25km} {spot.wells_within_25km === 1 ? "well" : "wells"}
+                      </span>
+                    </div>
+                    <p className="mt-1 font-mono text-xs text-text-primary">
+                      Max {readingNumber(spot.max_value_within_25km)} {spot.unit} · BIS limit {readingNumber(spot.bis_threshold)} {spot.unit}
+                    </p>
+                    <p className="mt-1 text-xs text-text-secondary">
+                      Nearest: {spot.nearest_location} ({readingNumber(spot.nearest_distance_km)} km)
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <section aria-labelledby="home-treatment" className="space-y-3">
             <h2 id="home-treatment" className="flex items-center gap-2 text-lg font-semibold text-text-primary">
               <Wrench size={17} className="text-accent-primary" aria-hidden="true" />
@@ -240,6 +341,61 @@ export function DomesticWaterExperience({ initialCity }: { initialCity: string }
           </section>
 
           <DomesticWaterChemistry report={visible.report} />
+          {visible.report.jjm_rural_supply_context && (
+            <aside
+              aria-labelledby="jjm-rural-context"
+              className="space-y-3 rounded-card border border-border-default bg-bg-card p-5 shadow-card"
+            >
+              <div>
+                <h2 id="jjm-rural-context" className="text-base font-semibold text-text-primary">
+                  Rural public supply context · {visible.report.jjm_rural_supply_context.state} ({visible.report.jjm_rural_supply_context.financial_year})
+                </h2>
+                <p className="mt-1 text-xs text-text-secondary">
+                  {visible.report.jjm_rural_supply_context.scope_note}
+                </p>
+              </div>
+              <dl className="grid gap-3 text-sm tabular-nums sm:grid-cols-3">
+                <div className="rounded-lg border border-border-default bg-bg-secondary/45 p-3">
+                  <dt className="text-xs text-text-muted">Official lab samples</dt>
+                  <dd className="mt-1 font-mono font-medium text-text-primary">
+                    {visible.report.jjm_rural_supply_context.lab_samples_tested.toLocaleString("en-IN")}
+                  </dd>
+                </div>
+                <div className="rounded-lg border border-border-default bg-bg-secondary/45 p-3">
+                  <dt className="text-xs text-text-muted">Lab contamination rate</dt>
+                  <dd className="mt-1 font-mono font-medium text-text-primary">
+                    {visible.report.jjm_rural_supply_context.contamination_rate_pct != null
+                      ? `${readingNumber(visible.report.jjm_rural_supply_context.contamination_rate_pct)}%`
+                      : "Unavailable"}
+                  </dd>
+                </div>
+                <div className="rounded-lg border border-border-default bg-bg-secondary/45 p-3">
+                  <dt className="text-xs text-text-muted">Remedial action coverage</dt>
+                  <dd className="mt-1 font-mono font-medium text-text-primary">
+                    {visible.report.jjm_rural_supply_context.remedial_coverage_pct != null
+                      ? `${readingNumber(visible.report.jjm_rural_supply_context.remedial_coverage_pct)}%`
+                      : "Unavailable"}
+                  </dd>
+                </div>
+              </dl>
+              {(visible.report.jjm_rural_supply_context.up_ecoli_contamination_rate_pct != null ||
+                visible.report.jjm_rural_supply_context.up_total_coliform_contamination_rate_pct != null) && (
+                <p className="text-xs text-text-secondary tabular-nums">
+                  UP WQMIS microbial lab rates:{" "}
+                  {visible.report.jjm_rural_supply_context.up_ecoli_contamination_rate_pct != null
+                    ? `E. coli ${readingNumber(visible.report.jjm_rural_supply_context.up_ecoli_contamination_rate_pct)}%`
+                    : ""}
+                  {visible.report.jjm_rural_supply_context.up_ecoli_contamination_rate_pct != null &&
+                  visible.report.jjm_rural_supply_context.up_total_coliform_contamination_rate_pct != null
+                    ? " · "
+                    : ""}
+                  {visible.report.jjm_rural_supply_context.up_total_coliform_contamination_rate_pct != null
+                    ? `Total coliform ${readingNumber(visible.report.jjm_rural_supply_context.up_total_coliform_contamination_rate_pct)}%`
+                    : ""}
+                </p>
+              )}
+            </aside>
+          )}
           {visible.report.nearby_surface_river && <SurfaceRiverCard river={visible.report.nearby_surface_river} />}
         </div>
       )}

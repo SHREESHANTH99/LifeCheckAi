@@ -3,12 +3,6 @@ export interface Coordinates {
   lon: number;
 }
 
-export interface SafetyResult {
-  level: string;
-  safe: boolean | null;
-  advice: string;
-}
-
 interface ReadingEvidence {
   source?: string | null;
   observed_at?: string | null;

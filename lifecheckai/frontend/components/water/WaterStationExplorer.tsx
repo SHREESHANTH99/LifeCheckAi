@@ -12,34 +12,86 @@ import {
 import { waterKeys } from "@/hooks/queries/queryKeys";
 import { getWaterNearby } from "@/lib/api/water";
 import type { WaterTrends } from "@/types/water";
+import { HistoricalTrendChart } from "@/components/ui/TrendCharts";
 
 const table = "w-full table-fixed text-left text-sm tabular-nums [&_th]:py-2 [&_td]:py-2";
 const input = "mt-1 w-full min-w-0 rounded-lg border border-border-default bg-bg-card p-2 text-text-primary";
+
+const trendSeriesMeta: Array<{ key: string; label: string; unit: string; limitMax?: number; limitMin?: number }> = [
+  { key: "tds", label: "TDS", unit: "mg/L", limitMax: 500 },
+  { key: "ph", label: "pH", unit: "", limitMin: 6.5, limitMax: 8.5 },
+  { key: "conductivity", label: "Conductivity", unit: "µS/cm", limitMax: 1500 },
+  { key: "nitrate", label: "Nitrate", unit: "mg/L", limitMax: 45 },
+  { key: "fluoride", label: "Fluoride", unit: "mg/L", limitMax: 1.5 },
+  { key: "bod", label: "BOD", unit: "mg/L", limitMax: 3 },
+];
 
 function reading(value: number | null | undefined) {
   return value == null ? "—" : value.toLocaleString("en-IN", { maximumSignificantDigits: 5 });
 }
 
 function MonitoringHistory({ trends }: { trends: WaterTrends }) {
+  const available = trendSeriesMeta.filter((meta) =>
+    (trends.parameters[meta.key] ?? []).some((v) => v != null && Number.isFinite(v)),
+  );
+  const [selectedParam, setSelectedParam] = useState<string>(available[0]?.key ?? "tds");
+  const activeMeta = available.find((m) => m.key === selectedParam) ?? available[0];
   const first = trends.years[0];
   const last = trends.years.at(-1);
   if (first == null || last == null) return <p>No annual readings were returned.</p>;
   const byYear = new Map(trends.years.map((year, index) => [year, index]));
   return (
-    <table className={table}>
-      <caption className="text-left text-sm text-text-secondary">Annual mean readings · — indicates missing data</caption>
-      <thead><tr><th scope="col">Year</th><th scope="col">pH</th><th scope="col">TDS · mg/L</th><th scope="col">Samples</th></tr></thead>
-      <tbody className="divide-y divide-border-default">
-        {Array.from({ length: last - first + 1 }, (_, offset) => first + offset).map(year => {
-          const index = byYear.get(year);
-          return <tr key={year}><th scope="row">{year}</th>
-            <td>{index == null ? "—" : reading(trends.parameters.ph?.[index])}</td>
-            <td>{index == null ? "—" : reading(trends.parameters.tds?.[index])}</td>
-            <td>{trends.sample_counts[String(year)] ?? "—"}</td>
-          </tr>;
-        })}
-      </tbody>
-    </table>
+    <div className="space-y-4">
+      {activeMeta && (
+        <div className="space-y-3 rounded-xl border border-border-default bg-bg-secondary/35 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium text-text-secondary">
+              Multi-year trend ({first}–{last}) · gaps show missing or quarantined years
+            </p>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Historical trend parameter">
+              {available.map((meta) => (
+                <button
+                  key={meta.key}
+                  type="button"
+                  aria-pressed={activeMeta.key === meta.key}
+                  onClick={() => setSelectedParam(meta.key)}
+                  className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${
+                    activeMeta.key === meta.key
+                      ? "border-accent-primary/60 bg-accent-primary/15 text-accent-primary"
+                      : "border-border-default bg-bg-card text-text-secondary hover:text-text-primary"
+                  }`}
+                >
+                  {meta.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <HistoricalTrendChart
+            years={trends.years}
+            values={trends.parameters[activeMeta.key] ?? []}
+            sampleCounts={trends.sample_counts}
+            label={activeMeta.label}
+            unit={activeMeta.unit}
+            limitMax={activeMeta.limitMax}
+            limitMin={activeMeta.limitMin}
+          />
+        </div>
+      )}
+      <table className={table}>
+        <caption className="text-left text-sm text-text-secondary">Annual mean readings · — indicates missing data</caption>
+        <thead><tr><th scope="col">Year</th><th scope="col">pH</th><th scope="col">TDS · mg/L</th><th scope="col">Samples</th></tr></thead>
+        <tbody className="divide-y divide-border-default">
+          {Array.from({ length: last - first + 1 }, (_, offset) => first + offset).map(year => {
+            const index = byYear.get(year);
+            return <tr key={year}><th scope="row">{year}</th>
+              <td>{index == null ? "—" : reading(trends.parameters.ph?.[index])}</td>
+              <td>{index == null ? "—" : reading(trends.parameters.tds?.[index])}</td>
+              <td>{trends.sample_counts[String(year)] ?? "—"}</td>
+            </tr>;
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

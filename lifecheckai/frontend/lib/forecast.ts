@@ -6,6 +6,9 @@ const ForecastSchema = z.object({
   timezone: z.string(),
   fetched_at: z.string().nullish(),
   bias_corrected: z.boolean().optional(),
+  correction_scope: z.enum(["local_station", "pan_india"]).nullable().optional(),
+  bias_model_version: z.string().nullable().optional(),
+  model_mae_improvement_pct: z.number().nullable().optional(),
   hours: z.array(z.object({
     time: z.string(), aqi: z.number().nullable(), temperature: z.number().nullable(),
     verdict, advice: z.string(), bias_corrected: z.boolean().optional(),

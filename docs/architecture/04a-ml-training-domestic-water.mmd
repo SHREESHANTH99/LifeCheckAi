@@ -6,30 +6,27 @@ flowchart TB
     classDef gate fill:#fef3c7,stroke:#d97706,color:#0f172a,stroke-width:1.5px
     classDef reject fill:#fee2e2,stroke:#dc2626,color:#0f172a,stroke-width:1.5px
 
-    SRC["borewell_panel.parquet<br/>108,511 samples (2010–2025) · 7 Targets:<br/>hardness, tds, chloride, ph, iron, sulphate, alkalinity<br/>(nitrate & fluoride untrained: absent in CGWB)"]:::data
+    SRC["borewell_panel.parquet (108,511 rows · 2010–2025)<br/>+ 26 Offline Geophysical Features (borewell_latest_index · 94 cols)<br/>+ cgwb_2025_hotspots.parquet (3,840 Pre-Monsoon 2024 exceedances)"]:::data
 
-    subgraph V2["Stage A: v2 Baseline Training (scripts/train_domestic_water_models.py)"]
-        V2_FEAT["16 Causal Features:<br/>Base (9): lat, lon, aquifer_pas_code, aquifer_mas_name, state,<br/>prior_year latest_gwl_m, prior_year slope, month, is_post_monsoon<br/>Lags (6): lag1_val, lag2_val, yoy_delta, years_since_lag1, lag1_ec, lag1_ph<br/>Spatial (1): idw5_other_stations (Haversine, 0.1 km floor)"]:::feat
-        V2_SPLIT["Leakage-Free Validation:<br/>• Temporal: Train ≤ 2021 → Holdout 2022–2025 (history frozen)<br/>• Spatial: 5-Fold GroupKFold by state|district (all 6 lags masked)<br/>• 25% Random Lag Dropout + 99.5% target cap + log1p (identity for pH)"]:::feat
-        V2_ALG["LGBMRegressor (7 targets):<br/>n_estimators=240 · max_depth=6 · num_leaves=31 · lr=0.05<br/>min_child_samples=25 · subsample=0.85 · colsample=0.85"]:::train
-        V2_RES["Empirical p10–p90 Signed Residual Quantiles<br/>(stratified: with_lag / without_lag / overall)<br/>+ Refit on all years for deployment"]:::train
+    subgraph V23["Stage A: v2 Baseline + v3 Dual-Regime pH (domestic_water_suite.joblib · 5.07 MB)"]
+        V23_FEAT["16 Causal Features + v3 Multi-Radius IDW & Stoichiometric Ion Ratios<br/>Frozen Temporal Holdout (2022–2025) & 5-Fold District-Disjoint GroupKFold"]:::feat
+        V23_KEEP["Retained Active from v2/v3:<br/>• pH: v3 Dual-Regime (Temporal MAE 0.305 · Spatial 0.320)<br/>• Iron: v2 gated ≤15 km (MAE 0.209 / 0.229) · Alkalinity: Persistence<br/>• Empirical p10–p90 residual bands for Hardness, TDS, pH"]:::train
     end
 
-    subgraph V3["Stage B: v3 Benchmark & Promotion Gates (benchmark_domestic_water_v3.py & package_domestic_water_v3.py)"]
-        V3_FEAT["Extended v3 Spatial + Ion Features (domestic_water_features.py):<br/>8-NN values & distances · IDW (15/50/150 km) · neighbor IQR/STD<br/>Same-aquifer IDW5 · 30°/45°/60° rotations<br/>Stoichiometric TH, TDS/EC, Ca/Mg, Cl/SO4, Cl/Alk ratios"]:::feat
-        V3_MODELS["3 Candidate Model Families (LGBM n_est=150, min_child=40, L1=0.1, L2=2):<br/>1. Dual-Regime Point (monitored residual + spatial RFSI, L1/Huber/L2)<br/>2. Calibrated Exceedance Classifiers (monotone binary + Isotonic/Platt)<br/>3. Split-Conformal Quantile Regression (alpha=0.10 & 0.90)"]:::train
+    subgraph V4["Stage B: Phase 3 Geophysical v4 Suite (benchmark_phase3_v4.py & package_phase3_v4.py)"]
+        V4_FEAT["+13 Core Geophysical Covariates (Zero Runtime Raster Cost):<br/>Coastline distance · SoilGrids 5km (pH, clay, sand, silt, SOC, CEC)<br/>WorldClim 2.1 SRTM (elev, relief, slope) + Bioclim/Aridity · IMD Clim · IN-GRES"]:::feat
+        V4_MODELS["4 Phase 3 Model Families:<br/>1. Geophysical v4 Point Regressors (LGBM, +13 physical covariates)<br/>2. Re-calibrated BIS Exceedance Classifiers (Isotonic, <0.10 ECE gate)<br/>3. Mondrian (Regime-Stratified) Conformal Intervals (80% nominal)<br/>4. Podgorski-Style Spatial Screening (5-Fold District-Disjoint, Zero Lat/Lon)"]:::train
 
-        GATE{"Strict Promotion Gates<br/>vs. Frozen v2 Baseline<br/>(SHA-256 Verified)"}:::gate
+        GATE{"Strict Promotion Gates<br/>vs. Frozen v2/v3 Baselines<br/>(Temporal + Spatial CV)"}:::gate
 
-        PASS["PROMOTED TO SERVING:<br/>• Point v3: pH ONLY (Temporal MAE 0.305 vs 0.308; Spatial 0.320 vs 0.325)<br/>• Classifiers: TDS > 500 (AUC 0.723/0.686, ECE 0.089/0.054)<br/>  & Chloride > 250 (AUC 0.801/0.785, ECE 0.086/0.053)<br/>• Retained v2 Point: Hardness, TDS, Chloride, Sulphate, Iron (≤15km)<br/>• Retained Empirical Bands (80% holdout coverage)"]:::data
+        PASS["PROMOTED TO v4 SERVING:<br/>• v4 Point: Hardness (-1.5%/-2.2%), TDS (-2.4%/-4.1%),<br/>  Chloride (-1.3%/-2.1%), Sulphate (-1.4%/-2.3%)<br/>• BIS Classifiers: TDS>500 (AUC 0.813 · ECE 0.042)<br/>  & Chloride>250 (AUC 0.885 · ECE 0.037)<br/>• Mondrian Conformal: Chloride (-4.53% narrower vs v2, 82.5% cov)<br/>• Spatial Screening (District CV AUC/ECE): Uranium 0.890/0.004,<br/>  Arsenic 0.843/0.005, Fluoride 0.802/0.010, Nitrate 0.781/0.015"]:::data
 
-        FAIL["WITHHELD / REJECTED (V3_REVIEW.md):<br/>• v3 Point for Hardness/TDS/Chloride/Sulphate/Alkalinity (missed MAE gate)<br/>• v3 Iron Point (negative spatial R² = -0.017)<br/>• Hardness Classifier (ECE 0.150 > 0.10) & Iron Classifier (only 2 pos in 2021)<br/>• All 4 Split-CQR Bands (wider than v2 by 13.9%–211.1%)<br/>• Aquifer Residual Smoothing & EC-Anchored TDS"]:::reject
+        FAIL["HONESTLY WITHHELD BY GATES:<br/>• v4 Iron Point (+2.0%/+5.5% MAE) · v4 Alkalinity (vs persistence)<br/>• Hardness>200 Classifier (Temp ECE 0.112 > 0.10)<br/>• Mondrian Bands for Hardness/TDS/pH (wider than v2 empirical)<br/>• v3 Split-CQR Bands (rejected: +13.9% to +211.1% wider)"]:::reject
     end
 
-    ART["Serialized Artifacts (lifecheckai/backend/models/):<br/>• domestic_water_suite.joblib (5.07 MB, compress=3, <12 MB gate)<br/>• domestic_water_metrics.json (71.7 KB, SHA-256 linked)"]:::data
+    ART["Serialized Serving Artifacts (lifecheckai/backend/models/):<br/>• domestic_water_suite.joblib (5.07 MB) + domestic_water_metrics.json<br/>• domestic_water_v4_suite.joblib (2.41 MB, SHA-256) + v4_metrics.json"]:::data
 
-    SRC --> V2_FEAT --> V2_SPLIT --> V2_ALG --> V2_RES
-    SRC --> V3_FEAT --> V3_MODELS --> GATE
-    V2_RES --> GATE
+    SRC --> V23_FEAT --> V23_KEEP --> ART
+    SRC --> V4_FEAT --> V4_MODELS --> GATE
     GATE -->|Passed| PASS --> ART
     GATE -->|Failed| FAIL

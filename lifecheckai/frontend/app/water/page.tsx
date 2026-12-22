@@ -17,7 +17,7 @@ function WaterRoute() {
       <details className="rounded-card border border-border-default bg-bg-card p-5 shadow-card"
         open={requestedState ? true : undefined}
         onToggle={event => { if (event.currentTarget.open) setExplorerOpened(true); }}>
-        <summary className="cursor-pointer text-sm font-semibold text-text-primary">Explore historical state and station records</summary>
+        <summary className="cursor-pointer text-sm font-semibold text-text-primary">Explore historical CPCB trends (2016–2024 chart &amp; station records)</summary>
         {(explorerOpened || requestedState) && <WaterStationExplorer key={requestedState} requestedState={requestedState} />}
       </details>
     </div>

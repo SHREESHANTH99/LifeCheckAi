@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
-from math import isfinite
-from math import cos, pi, sin
+from math import cos, isfinite, pi, radians, sin
 from pathlib import Path
 from time import monotonic
 
@@ -13,12 +12,20 @@ WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
 AIR_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 BIAS_MODEL_PATH = Path(__file__).resolve().parents[2] / "models" / "aqi_bias_model.joblib"
 CACHE_TTL_SECONDS = 300
-WEATHER_FIELDS = (
+INDIA_LAT_BOUNDS = (6.0, 38.0)
+INDIA_LON_BOUNDS = (68.0, 98.0)
+CURRENT_WEATHER_FIELDS = (
     "temperature_2m", "relative_humidity_2m", "apparent_temperature", "weather_code",
     "wind_speed_10m", "wind_direction_10m", "uv_index",
 )
+WEATHER_FIELDS = (
+    *CURRENT_WEATHER_FIELDS, "boundary_layer_height", "surface_pressure",
+)
+POLLUTANT_AIR_FIELDS = (
+    "pm2_5", "pm10", "nitrogen_dioxide", "ozone", "sulphur_dioxide", "carbon_monoxide", "dust",
+)
 AIR_FIELDS = (
-    "pm2_5", "pm10", "nitrogen_dioxide", "ozone", "sulphur_dioxide", "carbon_monoxide",
+    *POLLUTANT_AIR_FIELDS, "aerosol_optical_depth",
 )
 PM_BREAKPOINTS = {
     "pm2_5": ((0, 30), (31, 60), (61, 90), (91, 120), (121, 250)),
@@ -81,7 +88,7 @@ def particulate_air_quality(pollutants: dict, source: str) -> dict | None:
 @lru_cache(maxsize=256)
 def _fetch(url: str, lat: float, lon: float, _cache_interval: int) -> dict:
     fields = WEATHER_FIELDS if url == WEATHER_URL else AIR_FIELDS
-    current_fields = fields + ("is_day",) if url == WEATHER_URL else fields
+    current_fields = CURRENT_WEATHER_FIELDS + ("is_day",) if url == WEATHER_URL else AIR_FIELDS
     response = httpx.get(
         url,
         params={
@@ -143,7 +150,7 @@ def get_open_meteo_weather(lat: float, lon: float) -> dict | None:
     payload = _load(WEATHER_URL, lat, lon)
     if payload is None:
         payload = _current(WEATHER_URL, {
-            "latitude": lat, "longitude": lon, "current": ",".join((*WEATHER_FIELDS, "is_day")),
+            "latitude": lat, "longitude": lon, "current": ",".join((*CURRENT_WEATHER_FIELDS, "is_day")),
         })
     current = (payload or {}).get("current") or {}
     if current.get("temperature_2m") is None:
@@ -188,7 +195,7 @@ def _air_reading(payload: dict | None, fetched_at: str) -> dict | None:
     current = payload.get("current") if payload else None
     if not isinstance(current, dict):
         return None
-    estimated = particulate_air_quality({field: current.get(field) for field in AIR_FIELDS}, "open_meteo")
+    estimated = particulate_air_quality({field: current.get(field) for field in POLLUTANT_AIR_FIELDS}, "open_meteo")
     if estimated is None:
         return None
     return {**estimated, "model_valid_at": _model_timestamp(payload, current),
@@ -263,27 +270,133 @@ def load_aqi_bias_model() -> dict:
 
     try:
         bundle = joblib.load(BIAS_MODEL_PATH)
-        if bundle.get("model_version") == "aqi-pm25-residual-lightgbm-v1":
+        if bundle.get("model_version") in ("aqi-pm25-residual-lightgbm-v2", "aqi-pm25-residual-lightgbm-v1"):
             return bundle
     except (OSError, ValueError, EOFError, ImportError, AttributeError):
         pass
     return {}
 
 
-def _bias_corrections(lat: float, lon: float, weather: dict, air: dict) -> tuple[dict, float | None]:
+def _finite_or_nan(value: object) -> float:
+    if isinstance(value, (int, float)) and isfinite(value):
+        return float(value)
+    return float("nan")
+
+
+def _predict_residuals(model, rows):
+    try:
+        return model.predict(rows, num_threads=1)
+    except TypeError:
+        return model.predict(rows)
+
+
+def _bias_corrections(lat: float, lon: float, weather: dict, air: dict) -> tuple[dict, float | None, str | None, str | None]:
     bundle = load_aqi_bias_model()
-    if not bundle or not bundle.get("stations"):
-        return {}, None
+    if not bundle:
+        return {}, None, None, None
     import pandas as pd
 
+    version = bundle.get("model_version")
+    stations = bundle.get("stations") or {}
+    metrics = bundle.get("metrics") or {}
+
+    if version == "aqi-pm25-residual-lightgbm-v2":
+        if not (INDIA_LAT_BOUNDS[0] <= lat <= INDIA_LAT_BOUNDS[1] and INDIA_LON_BOUNDS[0] <= lon <= INDIA_LON_BOUNDS[1]):
+            return {}, None, None, None
+        nearest_km = min(
+            (haversine_km(lat, lon, st["latitude"], st["longitude"]) for st in stations.values()),
+            default=float("inf"),
+        )
+        pan_india = bool(bundle.get("pan_india_eligible") or metrics.get("pan_india_eligible"))
+        if nearest_km <= 25:
+            scope = "local_station"
+        elif pan_india:
+            scope = "pan_india"
+        else:
+            return {}, None, None, None
+
+        core_fields = ("pm2_5", "temperature_2m", "relative_humidity_2m", "wind_speed_10m")
+        records = {}
+        for timestamp, pollutant in air.items():
+            if timestamp not in weather:
+                continue
+            values = pollutant | weather[timestamp]
+            if any(not isinstance(values.get(name), (int, float)) or not isfinite(values[name]) for name in core_fields):
+                continue
+            pm25 = float(values["pm2_5"])
+            pm10 = _finite_or_nan(values.get("pm10"))
+            wind_spd = float(values["wind_speed_10m"])
+            wind_dir = _finite_or_nan(values.get("wind_direction_10m"))
+            blh = _finite_or_nan(values.get("boundary_layer_height"))
+            if isfinite(wind_dir):
+                wind_rad = radians(wind_dir)
+                wind_u = -wind_spd * sin(wind_rad)
+                wind_v = -wind_spd * cos(wind_rad)
+            else:
+                wind_u = float("nan")
+                wind_v = float("nan")
+            dt = datetime.fromisoformat(timestamp)
+            hour_angle = 2 * pi * (dt.hour + dt.minute / 60.0) / 24.0
+            doy_angle = 2 * pi * dt.timetuple().tm_yday / 365.25
+            records[timestamp] = {
+                "pm2_5": pm25,
+                "pm10": pm10,
+                "nitrogen_dioxide": _finite_or_nan(values.get("nitrogen_dioxide")),
+                "ozone": _finite_or_nan(values.get("ozone")),
+                "sulphur_dioxide": _finite_or_nan(values.get("sulphur_dioxide")),
+                "carbon_monoxide": _finite_or_nan(values.get("carbon_monoxide")),
+                "dust": _finite_or_nan(values.get("dust")),
+                "aerosol_optical_depth": _finite_or_nan(values.get("aerosol_optical_depth")),
+                "temperature_2m": float(values["temperature_2m"]),
+                "relative_humidity_2m": float(values["relative_humidity_2m"]),
+                "wind_speed_10m": wind_spd,
+                "wind_direction_10m": wind_dir,
+                "boundary_layer_height": blh,
+                "surface_pressure": _finite_or_nan(values.get("surface_pressure")),
+                "wind_u": wind_u,
+                "wind_v": wind_v,
+                "ventilation_index": blh * wind_spd if isfinite(blh) else float("nan"),
+                "pm_ratio": pm25 / (pm10 + 1.0) if isfinite(pm10) else float("nan"),
+                "latitude": float(lat),
+                "longitude": float(lon),
+                "local_hour_sin": sin(hour_angle),
+                "local_hour_cos": cos(hour_angle),
+                "day_of_year_sin": sin(doy_angle),
+                "day_of_year_cos": cos(doy_angle),
+            }
+        if not records:
+            return {}, None, None, None
+        rows = pd.DataFrame.from_dict(records, orient="index")[bundle["feature_columns"]]
+        try:
+            residuals = _predict_residuals(bundle["model"], rows)
+        except (KeyError, ValueError, TypeError):
+            return {}, None, None, None
+        improvement = (
+            (metrics.get("spatial_cv") or {}).get("mae_reduction_pct")
+            if scope == "pan_india"
+            else metrics.get("mae_reduction_pct")
+        )
+        return (
+            {
+                timestamp: max(0.0, records[timestamp]["pm2_5"] + float(residual))
+                for timestamp, residual in zip(rows.index, residuals)
+                if isfinite(residual)
+            },
+            improvement,
+            scope,
+            version,
+        )
+
+    # Legacy v1 fallback compatibility
+    if not stations:
+        return {}, None, None, None
     distances = {
         city: haversine_km(lat, lon, station["latitude"], station["longitude"])
-        for city, station in bundle["stations"].items()
+        for city, station in stations.items()
     }
     city = min(distances, key=distances.__getitem__)
     if distances[city] > 25:
-        return {}, None
-    metrics = bundle["metrics"]
+        return {}, None, None, None
     records = {}
     for timestamp, pollutant in air.items():
         if timestamp not in weather:
@@ -298,16 +411,22 @@ def _bias_corrections(lat: float, lon: float, weather: dict, air: dict) -> tuple
             "city_code": metrics["city_codes"][city], "local_hour_sin": sin(angle), "local_hour_cos": cos(angle),
         }
     if not records:
-        return {}, None
+        return {}, None, None, None
     rows = pd.DataFrame.from_dict(records, orient="index")[bundle["feature_columns"]]
     try:
-        residuals = bundle["model"].predict(rows)
+        residuals = _predict_residuals(bundle["model"], rows)
     except (KeyError, ValueError, TypeError):
-        return {}, None
-    return {
-        timestamp: max(0, records[timestamp]["pm2_5"] + float(residual))
-        for timestamp, residual in zip(rows.index, residuals) if isfinite(residual)
-    }, metrics.get("mae_reduction_pct")
+        return {}, None, None, None
+    return (
+        {
+            timestamp: max(0.0, records[timestamp]["pm2_5"] + float(residual))
+            for timestamp, residual in zip(rows.index, residuals)
+            if isfinite(residual)
+        },
+        metrics.get("mae_reduction_pct"),
+        "local_station",
+        version,
+    )
 
 
 def get_forecast(lat: float, lon: float, profile: str = "general") -> dict | None:
@@ -318,10 +437,11 @@ def get_forecast(lat: float, lon: float, profile: str = "general") -> dict | Non
 
     air_by_time = _hourly_rows(air, AIR_FIELDS)
     weather_by_time = _hourly_rows(weather, WEATHER_FIELDS)
-    corrected_pm25, improvement = _bias_corrections(lat, lon, weather_by_time, air_by_time)
+    corrected_pm25, improvement, scope, model_version = _bias_corrections(lat, lon, weather_by_time, air_by_time)
     hours = []
     for timestamp, conditions in weather_by_time.items():
-        pollutants = air_by_time.get(timestamp, {})
+        raw_air = air_by_time.get(timestamp, {})
+        pollutants = {field: raw_air.get(field) for field in POLLUTANT_AIR_FIELDS if raw_air.get(field) is not None}
         if timestamp in corrected_pm25:
             pollutants = {**pollutants, "pm2_5": corrected_pm25[timestamp]}
         estimate = particulate_air_quality(pollutants, "open_meteo")
@@ -351,6 +471,8 @@ def get_forecast(lat: float, lon: float, profile: str = "general") -> dict | Non
         "source": "open_meteo",
         "aqi_basis": "particulate_estimate",
         "bias_corrected": bool(corrected_pm25),
+        "correction_scope": scope if corrected_pm25 else None,
+        "bias_model_version": model_version if corrected_pm25 else None,
         "model_mae_improvement_pct": improvement if corrected_pm25 else None,
         "timezone": weather["timezone"],
         "fetched_at": weather.get("_fetched_at"),

@@ -86,8 +86,3 @@ class SafetyResponse(BaseModel):
     pollen: dict[str, Any] | None = None
     data_incomplete: bool = False
     realtime_sync: str | None = None
-
-
-class AlertFeedResponse(BaseModel):
-    active: list[AlertItem] = Field(default_factory=list)
-    history: list[AlertItem] = Field(default_factory=list)

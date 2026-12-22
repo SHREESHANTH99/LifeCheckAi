@@ -139,11 +139,28 @@ export function ChatContainer({ initialCity = "Delhi" }: { initialCity?: string 
           <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-border-default bg-bg-secondary px-3 py-1">
               <MapPin size={12} className="text-accent-primary" aria-hidden="true" />
-              {city}
+              <span className="font-medium text-text-primary">{city}</span>
               {safety.data?.air_quality?.aqi != null ? ` · AQI ${safety.data.air_quality.aqi}` : ""}
               {safety.data?.weather?.temp_celsius != null ? ` · ${safety.data.weather.temp_celsius} °C` : ""}
               {safety.isError ? " · Unverified" : ""}
             </span>
+            {safety.data?.overall?.verdict && safety.data.overall.verdict !== "UNKNOWN" && (
+              <span
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                  safety.data.overall.verdict === "SAFE"
+                    ? "border-safe/35 bg-safe/10 text-safe"
+                    : safety.data.overall.verdict === "CAUTION"
+                    ? "border-warning/35 bg-warning/10 text-warning"
+                    : "border-danger/35 bg-danger/10 text-danger"
+                }`}
+              >
+                {safety.data.overall.verdict === "SAFE"
+                  ? "Safe outdoors"
+                  : safety.data.overall.verdict === "CAUTION"
+                  ? "Caution outdoors"
+                  : "Elevated risk"}
+              </span>
+            )}
           </div>
         </div>
       </header>

@@ -5,22 +5,22 @@ flowchart TB
     classDef train fill:#ede9fe,stroke:#7c3aed,color:#0f172a,stroke-width:1.5px
     classDef data fill:#dcfce7,stroke:#059669,color:#0f172a,stroke-width:1.5px
 
-    subgraph RAW["60-Day Live Training Data Ingestion (scripts/train_aqi_bias_model.py)"]
-        S_OAQ["OpenAQ v3 Hourly PM2.5 (µg/m³, param_id=2)<br/>4 Metro Cities (Delhi, Mumbai, Bengaluru, Chennai)<br/>Fixed ground sensors within 25 km (≥24 aligned hours/city)"]:::ext
-        S_OM_AIR["Open-Meteo Air Quality API (CAMS)<br/>past_days=60 · pm2_5, pm10, nitrogen_dioxide, ozone"]:::ext
-        S_OM_WX["Open-Meteo Historical Forecast API<br/>temperature_2m, relative_humidity_2m,<br/>wind_speed_10m, wind_direction_10m"]:::ext
+    subgraph RAW["22-Month Pan-India Hourly Dataset (scripts/train_aqi_bias_model.py · Phase 1)"]
+        S_OAQ["OpenAQ S3 Public Archive (PM2.5 µg/m³)<br/>24 Indian Cities × 22 Months = 320,987 Aligned Hours<br/>Covers IGP, Peninsular, Coastal, Western, Eastern & NE Airsheds"]:::ext
+        S_OM_AIR["Open-Meteo Copernicus CAMS Archive<br/>pm2_5, pm10, NO2, O3, SO2, CO, dust, aerosol_optical_depth"]:::ext
+        S_OM_WX["Open-Meteo ERA5 / Historical Weather<br/>temp, humidity, wind_speed/dir, boundary_layer_height, surface_pressure"]:::ext
     end
 
-    ALIGN["UTC Hourly Alignment & Cleaning:<br/>Floor (period_start + 30 min) to nearest UTC hour<br/>Filter actual_pm25 ≥ 0 & finite · One-to-one merge on UTC time"]:::feat
+    ALIGN["UTC Hourly Alignment & Feature Engineering:<br/>Finite actual_pm25 ≥ 0 · One-to-one merge on UTC timestamp<br/>Engineered physics: wind_u, wind_v, ventilation_index (BLH × wind), pm_ratio"]:::feat
 
-    FEATS["11 Features (FEATURES) + Residual Target:<br/>• 4 CAMS Air Features: pm2_5, pm10, nitrogen_dioxide, ozone<br/>• 4 Weather Features: temp, humidity, wind_speed, wind_direction<br/>• 3 Spatiotemporal Features: city_code (0–3), local_hour_sin, local_hour_cos (IST UTC+5:30)<br/>• Target y = actual_pm25 − openmeteo_pm25"]:::feat
+    FEATS["24 Pan-India Features (Zero City-ID Leakage) + Residual Target:<br/>• 8 CAMS Aerosol/Gas: pm2_5, pm10, NO2, O3, SO2, CO, dust, AOD<br/>• 10 Met & Physics: temp, RH, wind_spd/dir/u/v, BLH, pressure, vent_idx, pm_ratio<br/>• 6 Spatiotemporal: lat, lon, IST local_hour sin/cos, day_of_year sin/cos<br/>• Target y = actual_pm25 − openmeteo_pm25"]:::feat
 
-    SPLIT["Chronological Split (chronological_split):<br/>First 80% distinct UTC timestamps (Train) → Last 20% (Holdout)<br/>Strict temporal separation prevents intraday leakage"]:::feat
+    SPLIT["Dual Anti-Leakage Validation:<br/>1. Chronological 80/20 Split across distinct UTC timestamps<br/>2. 24-Fold Leave-One-City-Out (LOCO) Spatial CV across unseen cities"]:::feat
 
-    ALG["LGBMRegressor (aqi-pm25-residual-lightgbm-v1):<br/>objective='regression_l1' (MAE loss) · n_estimators=150<br/>num_leaves=15 · lr=0.05 · reg_lambda=1.0 · seed=42 · n_jobs=2"]:::train
+    ALG["LGBMRegressor (aqi-pm25-residual-lightgbm-v2):<br/>objective='regression_l1' (MAE) · Pan-India generalization gate<br/>pan_india_eligible=True (requires >75% unseen cities improved)"]:::train
 
-    EVAL["Holdout Evaluation:<br/>corrected_pm25 = max(0, openmeteo_pm25 + predicted_residual)<br/>Compares raw_mae vs. corrected_mae & mae_reduction_pct"]:::feat
+    EVAL["Phase 1 Verified Results:<br/>• Temporal 80/20 MAE: 26.04 → 19.62 µg/m³ (-24.6%)<br/>• 24-Fold LOCO Spatial CV MAE: 25.92 → 22.10 µg/m³ (-14.7%)<br/>• Unseen Cities Improved: 21 / 24 cities"]:::feat
 
-    ART["Atomic Serialization:<br/>lifecheckai/backend/models/aqi_bias_model.joblib (219 KB)<br/>Bundle: model + stations (lat/lon) + city_codes + metrics<br/>Applied at inference ONLY within 25 km of trained metro stations"]:::data
+    ART["Atomic Serialization:<br/>models/aqi_bias_model.joblib (396 KB) + aqi_bias_metrics.json<br/>Applied pan-India across India bbox (local_station ≤25km · pan_india >25km)"]:::data
 
     S_OAQ & S_OM_AIR & S_OM_WX --> ALIGN --> FEATS --> SPLIT --> ALG --> EVAL --> ART

@@ -13,18 +13,6 @@ export interface StreamOptions {
   onInterrupted?: (message: string) => void;
 }
 
-export interface MemoryItem {
-  type: "city" | "profile" | "topic" | "preference";
-  value: string;
-  addedAt: Date;
-}
-
-export interface SerializedMemoryItem {
-  type: "city" | "profile" | "topic" | "preference";
-  value: string;
-  addedAt: string;
-}
-
 export interface StreamMemoryItem {
   type: "city" | "profile" | "topic" | "preference";
   value: string;
