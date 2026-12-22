@@ -1,8 +1,13 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
+import socket
 import sys
+from threading import Thread
+from time import monotonic, sleep
 
-from fastapi.testclient import TestClient
+import httpx
+import uvicorn
 
 from lifecheckai.backend.app.main import app
 
@@ -17,8 +22,31 @@ def measure(stage):
     return rss["VmHWM"]
 
 
+@contextmanager
+def worker():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, access_log=False, workers=1))
+        thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            deadline = monotonic() + 30
+            while not server.started:
+                if not thread.is_alive() or monotonic() >= deadline:
+                    raise RuntimeError("Uvicorn failed to start")
+                sleep(0.05)
+            with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=30) as client:
+                client.get("/health").raise_for_status()
+                yield client
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+            assert not thread.is_alive()
+
+
 def main():
-    with TestClient(app) as client:
+    with worker() as client:
         assert measure("startup") < 420
         assert "sklearn" not in sys.modules and "lightgbm" not in sys.modules
         paths = [

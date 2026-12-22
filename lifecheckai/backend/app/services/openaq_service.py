@@ -1,7 +1,10 @@
 from datetime import datetime, timedelta, timezone
 from math import isfinite
+import ssl
+from threading import Lock
 from time import monotonic
 
+import certifi
 import httpx
 
 from lifecheckai.backend.app.config import OPENAQ_API_KEY
@@ -9,6 +12,16 @@ from lifecheckai.backend.app.services.open_meteo_service import particulate_air_
 from lifecheckai.backend.app.utils.rules import haversine_km
 
 LOCATIONS_URL = "https://api.openaq.org/v3/locations"
+_tls_lock = Lock()
+_tls_context: ssl.SSLContext | None = None
+
+
+def _shared_tls() -> ssl.SSLContext:
+    global _tls_context
+    with _tls_lock:
+        if _tls_context is None:
+            _tls_context = ssl.create_default_context(cafile=certifi.where())
+        return _tls_context
 
 
 def _station_distance(station: dict, lat: float, lon: float) -> float:
@@ -52,9 +65,9 @@ def get_openaq_air(lat: float, lon: float) -> dict | None:
         return None
 
     now = datetime.now(timezone.utc)
-    deadline = monotonic() + 5
     try:
-        with httpx.Client(headers={"X-API-Key": OPENAQ_API_KEY}, timeout=3.0) as client:
+        with httpx.Client(headers={"X-API-Key": OPENAQ_API_KEY}, timeout=4.0, verify=_shared_tls()) as client:
+            deadline = monotonic() + 6
             stations = _results(
                 client, LOCATIONS_URL, params={"coordinates": f"{lat},{lon}", "radius": 25000, "limit": 100}
             )
