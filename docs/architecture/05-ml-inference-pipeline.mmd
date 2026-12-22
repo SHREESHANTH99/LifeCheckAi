@@ -1,0 +1,39 @@
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'Segoe UI, Inter, system-ui, sans-serif', 'fontSize': '13px', 'lineColor': '#475569', 'primaryColor': '#f1f5f9', 'primaryTextColor': '#0f172a', 'primaryBorderColor': '#475569', 'clusterBkg': '#f8fafc', 'clusterBorder': '#94a3b8'}}}%%
+flowchart TB
+    classDef load fill:#e0f2fe,stroke:#0284c7,color:#0f172a,stroke-width:1.5px
+    classDef gate fill:#fef3c7,stroke:#d97706,color:#0f172a,stroke-width:1.5px
+    classDef infer fill:#ede9fe,stroke:#7c3aed,color:#0f172a,stroke-width:1.5px
+    classDef out fill:#dcfce7,stroke:#059669,color:#0f172a,stroke-width:1.5px
+    classDef fb fill:#fee2e2,stroke:#dc2626,color:#0f172a,stroke-width:1.5px
+
+    subgraph INF1["1. Domestic Borewell Suite (domestic_water_service.py & domestic_water_v3.py)"]
+        direction LR
+        L1["Lazy load_store() + _LOAD_LOCK<br/>domestic_water_suite.joblib (5.07 MB)<br/>SHA-256 check vs metrics.json"]:::load
+        G1{"Distance & Target Gates:<br/>Alkalinity → persistence<br/>Iron → measured ≤15 km<br/>Station >25 km → persistence<br/>pH → v3 Dual-Regime"}:::gate
+        I1["LGBM Inference (num_threads=1):<br/>Hardness & TDS: TreeSHAP top-3<br/>Cl, SO4, Fe: v2 LGBMRegressor<br/>pH: v3 Residual / Spatial RFSI<br/>TDS>500 & Cl>250: Isotonic P"]:::infer
+        U1["Uncertainty Bands:<br/>Empirical signed residuals (p10–p90)<br/>stratified by lag presence<br/>expm1 inverse (clip 0–14 pH)"]:::out
+        L1 --> G1 --> I1 --> U1
+    end
+
+    subgraph INF2["2. CPCB Historical Deterioration Classifier (ml_service.py)"]
+        direction LR
+        L2["Lazy _load_model(mtime_ns) + Lock<br/>water_quality_model.joblib (489 KB)<br/>Version: water-chemical-lightgbm-v6"]:::load
+        I2["Build 29 Station-Year Features<br/>predict_proba → worst station<br/>Native TreeSHAP top-3 drivers"]:::infer
+        O2["deterioration_risk_prob + risk_level<br/>Separates historical BIS status<br/>from next-year ML risk"]:::out
+        F2["Fallback on load/predict error:<br/>status='unavailable', level='Unknown'<br/>Deterministic BIS still served"]:::fb
+        L2 --> I2 --> O2
+        L2 -.->|"Error"| F2
+    end
+
+    subgraph INF3["3. Hourly PM2.5 Bias Correction (open_meteo_service.py)"]
+        direction LR
+        L3["Lazy @lru_cache(1) Loader<br/>aqi_bias_model.joblib (219 KB)<br/>Version: aqi-pm25-residual-lightgbm-v1"]:::load
+        G3{"Spatial Gate:<br/>Within 25 km of trained metro<br/>(Delhi/Mumbai/BLR/Chennai)?"}:::gate
+        I3["11 Hourly Features → Residual<br/>pm25 = max(0, cams_pm25 + resid)<br/>Recompute CPCB NAQI + 2h Window"]:::infer
+        F3["Outside 25 km or Missing:<br/>Use raw Open-Meteo CAMS pm2_5<br/>bias_corrected=false"]:::fb
+        L3 --> G3
+        G3 -->|"Yes ≤25 km"| I3
+        G3 -->|"No / Missing"| F3
+    end
+
+    INF1 ~~~ INF2 ~~~ INF3

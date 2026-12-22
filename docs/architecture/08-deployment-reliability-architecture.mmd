@@ -1,0 +1,33 @@
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'Inter, Segoe UI, system-ui, sans-serif', 'fontSize': '13px', 'lineColor': '#64748b', 'primaryColor': '#f1f5f9', 'primaryTextColor': '#0f172a', 'primaryBorderColor': '#475569', 'clusterBkg': '#f8fafc', 'clusterBorder': '#94a3b8'}}}%%
+flowchart TB
+    classDef verified fill:#dcfce7,stroke:#059669,color:#0f172a,stroke-width:1.5px
+    classDef planned fill:#fef3c7,stroke:#d97706,color:#0f172a,stroke-dasharray: 5 5,stroke-width:1.5px
+    classDef ci fill:#e0f2fe,stroke:#0284c7,color:#0f172a,stroke-width:1.5px
+    classDef rel fill:#ede9fe,stroke:#7c3aed,color:#0f172a,stroke-width:1.5px
+
+    subgraph CI["GitHub Actions CI (.github/workflows/ci.yml) — Verified Passing"]
+        CI_BE["Backend Job (Ubuntu · Python 3.12):<br/>1. build_cpcb_index.py --verify (5,149 rows)<br/>2. pytest lifecheckai/backend/tests (139 passed)<br/>3. systemd-run MemoryMax=512M MemorySwapMax=0:<br/>   check_worker_memory.py (Startup 170.4 MiB RSS,<br/>   Cgroup Peak 341.9 MiB / 512 MiB limit)"]:::ci
+        CI_FE["Frontend Job (Ubuntu · Node 22):<br/>npm ci → tsc --noEmit → vitest (36 passed)<br/>→ eslint (0 errors) → next build (11 routes)"]:::ci
+    end
+
+    subgraph HOST["Hosting & Runtime Infrastructure"]
+        VERCEL["VERIFIED LIVE · Vercel Frontend<br/>https://life-check-ai.vercel.app<br/>Root: lifecheckai/frontend · Static prerender<br/>NEXT_PUBLIC_ENABLE_REMOTE_VOICE=0"]:::verified
+
+        RENDER["PLANNED / UNVERIFIED INDEPENDENT HOST · Render Free (render.yaml)<br/>Oregon · Python 3.12.10 · 512 MiB RAM · Cold starts after idle<br/>uvicorn --workers 1 · healthCheckPath: /health<br/>WEB_CONCURRENCY=1 · OPENBLAS_NUM_THREADS=1 · OMP_NUM_THREADS=1<br/>AUTO_TRAIN_ON_STARTUP=false · ENABLE_SCHEDULER=false"]:::planned
+
+        UPSTASH["VERIFIED LIVE LOCAL · Optional Upstash Redis REST<br/>Atomic Lua scripts (VOTE_SCRIPT, LIST_SCRIPT)<br/>Key prefix: lifecheck:v2: · Snapshots 300s · Presence 30s · Reports 24h"]:::verified
+    end
+
+    subgraph RESILIENCE["Memory Optimization, Caching & Failure Recovery"]
+        MEM["Memory Discipline (512 MiB Budget):<br/>• Deferred imports for sklearn, lightgbm, google.genai<br/>• Single-threaded PyArrow reads (use_threads=False)<br/>• Shared CPCB DataFrame lock + Zstd Parquet<br/>• Zero station/model loading at Uvicorn boot"]:::rel
+
+        CACHES["Multi-Tier In-Process Caching:<br/>• Safety snapshots: TTLCache(256, 300s)<br/>• Air quality: TTLCache(256, 300s) + shared TLS ctx<br/>• Domestic water: TTLCache(512, 24h) + 32 striped locks<br/>• Geocoding: TTLCache(1024, 1h) · FIRMS: 30m · SACHET: 10m"]:::rel
+
+        REC["Graceful Degradation & Circuit Breakers:<br/>• Redis failure → 15s circuit breaker → in-memory StateStore<br/>• OpenAQ miss/timeout → Open-Meteo CAMS regional estimate<br/>• SACHET RSS failure → IMD S3 RSS fallback<br/>• Open-Meteo 502/503/504 → 1 automatic retry<br/>• ElevenLabs 401/403/503 → Browser Web Speech API<br/>• LLMs gated/down → Deterministic grounded chat"]:::rel
+    end
+
+    CI_FE -->|Git Push| VERCEL
+    CI_BE -.->|Blueprint render.yaml| RENDER
+    VERCEL -->|HTTPS CORS ALLOWED_ORIGINS| RENDER
+    RENDER <-->|REST / 15s Circuit Breaker| UPSTASH
+    RENDER --> MEM & CACHES & REC

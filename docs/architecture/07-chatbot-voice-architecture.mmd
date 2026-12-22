@@ -1,0 +1,54 @@
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'Segoe UI, Inter, system-ui, sans-serif', 'fontSize': '13px', 'lineColor': '#475569', 'primaryColor': '#f1f5f9', 'primaryTextColor': '#0f172a', 'primaryBorderColor': '#475569', 'clusterBkg': '#f8fafc', 'clusterBorder': '#94a3b8'}}}%%
+flowchart TB
+    classDef ui fill:#e0f2fe,stroke:#0284c7,color:#0f172a,stroke-width:1.5px
+    classDef guard fill:#fee2e2,stroke:#dc2626,color:#0f172a,stroke-width:1.5px
+    classDef active fill:#dcfce7,stroke:#059669,color:#0f172a,stroke-width:1.5px
+    classDef gate fill:#fef3c7,stroke:#d97706,color:#0f172a,stroke-width:1.5px
+    classDef disabled fill:#f1f5f9,stroke:#94a3b8,color:#475569,stroke-dasharray: 5 5,stroke-width:1.5px
+
+    subgraph CHAT["Grounded Chat Pipeline (routes/chat.py & services/gemini_service.py)"]
+        direction TB
+        Q["User Question<br/>GET /api/ask · GET /api/ask/stream · POST /api/chat/stream"]:::ui
+        BLK{"Safety Guard (_blocked_reason)<br/>Blocks medical diagnosis, dosage,<br/>guaranteed predictions, self-harm"}:::guard
+        SNAP["Fetch City Safety Snapshot<br/>Normalize Air, Weather, Water, Alerts"]:::active
+        CRIT{"Critical Override (safety_guard.py)<br/>AQI > 300 · Temp ≥ 45°C · TDS > 3000"}:::guard
+        DIRECT{"Direct Reading Regex (_direct_reading)<br/>AQI / temp / humidity / UV / TDS / pH"}:::active
+        GROUND["Add Grounding (_add_grounding)<br/>NDMA SACHET + Open-Meteo Safe Window<br/>Build Grounded Prompt + Citations"]:::active
+
+        LLM_GATE{"LLM_FREE_TIER_CONFIRMED?<br/>(Currently FALSE: neither Gemini nor Groq<br/>exposes a billing-tier API endpoint)"}:::gate
+
+        CASCADE["Provider Cascade (12s timeout · emits reset on fail):<br/>1. Gemini Primary (gemini-4-hydrogen)<br/>2. Gemini Fallback (gemini-3.5-flash-lite)<br/>3. Groq OpenAI-Compat (openai/gpt-oss-20b)<br/>4. DeepSeek (DISABLED: ENABLE_DEEPSEEK=false)"]:::disabled
+
+        DET["Deterministic Grounded Fallback<br/>build_fallback_sections() / _deterministic_template()<br/>₹0 LLM cost · Live readings & citations"]:::active
+
+        SSE["SSE Event Stream:<br/>chunk → reset → metadata → cards → suggestions → done"]:::ui
+
+        Q --> BLK
+        BLK -->|"Blocked"| SSE
+        BLK -->|"Allowed"| SNAP --> CRIT
+        CRIT -->|"Emergency"| SSE
+        CRIT -->|"Normal"| DIRECT
+        DIRECT -->|"Direct Match · 0 LLM"| SSE
+        DIRECT -->|"Open Question"| GROUND --> LLM_GATE
+        LLM_GATE -->|"false - Active Default"| DET --> SSE
+        LLM_GATE -.->|"if true"| CASCADE -.->|"if all fail"| DET
+    end
+
+    subgraph VOICE["Voice Synthesis Pipeline (frontend/lib/voice.ts & main.py /api/voice/speak)"]
+        direction TB
+        V_REQ["speakText() / speakSafetyBriefing()<br/>Chunks text ≤ 600 chars"]:::ui
+        V_MODE{"NEXT_PUBLIC_ENABLE_REMOTE_VOICE == 1<br/>or speechSynthesis absent?"}:::gate
+        V_BROW["Browser Web Speech API (Default, ₹0)<br/>Prefers local en-IN / en voice"]:::active
+        V_API["POST /api/voice/speak<br/>SlowAPI 10/min · 6s timeout · _speech_lock"]:::gate
+        V_GEM["Gemini TTS (gemini-3.8-flash-lite-tts)<br/>Disabled: ENABLE_GEMINI_TTS=false"]:::disabled
+        V_11_CHK["ElevenLabs Quota Gate:<br/>GET /v1/user/subscription (user_read)<br/>Verifies tier==free & remaining ≥ len<br/>(401/403/non-free/low → HTTP 503)"]:::gate
+        V_11_TTS["POST /v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb<br/>eleven_multilingual_v2 → audio/mpeg MP3"]:::active
+
+        V_REQ --> V_MODE
+        V_MODE -->|"Default - Browser Supported"| V_BROW
+        V_MODE -->|"Remote Enabled"| V_API
+        V_API -.->|"Disabled"| V_GEM
+        V_API --> V_11_CHK
+        V_11_CHK -->|"Free Tier + Quota OK"| V_11_TTS
+        V_11_CHK -->|"503 / Error"| V_BROW
+    end

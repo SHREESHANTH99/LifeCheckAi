@@ -1,0 +1,64 @@
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'Segoe UI, Inter, system-ui, sans-serif', 'fontSize': '13px', 'lineColor': '#475569', 'primaryColor': '#f1f5f9', 'primaryTextColor': '#0f172a', 'primaryBorderColor': '#475569', 'clusterBkg': '#f8fafc', 'clusterBorder': '#94a3b8'}}}%%
+flowchart TB
+    classDef raw fill:#fef3c7,stroke:#d97706,color:#0f172a,stroke-width:1.5px
+    classDef proc fill:#e0f2fe,stroke:#0284c7,color:#0f172a,stroke-width:1.5px
+    classDef reject fill:#fee2e2,stroke:#dc2626,color:#0f172a,stroke-width:1.5px
+    classDef out fill:#dcfce7,stroke:#059669,color:#0f172a,stroke-width:1.5px
+    classDef unused fill:#f1f5f9,stroke:#94a3b8,color:#475569,stroke-dasharray: 5 5,stroke-width:1.5px
+
+    subgraph P1["Pipeline 1: Pan-India Borewell & River Store (scripts/build_pan_india_water_store.py)"]
+        direction LR
+        subgraph P1_RAW["Raw Local Sources (backend/data/raw/)"]
+            direction TB
+            R_CGWB["CGWB Chemical (31 CSVs · 38.0 MB)<br/>+ Physical (31 CSVs · 19.1 MB)<br/>+ Quarterly GWL (31 CSVs · 22.8 MB)"]:::raw
+            R_GEO["NAQUIM Aquifer GeoJSON (134.2 MB)<br/>NWIC District GeoJSON (168.4 MB)<br/>IMD 2026 Daily Rainfall CSV (13.6 MB)"]:::raw
+            R_RIV["CPCB River CSVs (13 files, 2012–2024)<br/>Only 2024 used (gee_stations_2024.csv)"]:::raw
+            R_UNUSED["Unused Raw Files:<br/>state_NWIC (49.7 MB) · subdistrict_NWIC (315 MB)<br/>rainfall_statewise · river 2012–2023"]:::unused
+        end
+
+        subgraph P1_PROC["Cleaning, Spatial Joins & Feature Enrichment"]
+            direction TB
+            C1["1. Clean & Normalize:<br/>Filter year ≥ 2010 · India bbox (6–38°N, 68–98°E)<br/>Range clip (pH 3–12, TDS ≤ 100k, As ≤ 10)<br/>Canonical state/district aliases → station_key"]:::proc
+            C2["2. Spatial & Causal Temporal Joins:<br/>EPSG:7755 within + 5km edge (99.935% aquifer)<br/>BallTree ≤25km GWL + District fallback (100%)<br/>Causal prior_year GWL · OLS slope (16,914 wells)"]:::proc
+            J1["Excluded / Absent Fields:<br/>Nitrate & Fluoride absent in CGWB exports<br/>IMD 2026 rainfall excluded from ML training<br/>Out-of-range measurements nulled"]:::reject
+            C1 --> C2
+            C1 -.-> J1
+        end
+
+        subgraph P1_OUT["Zstd Parquet Artifacts"]
+            direction TB
+            O_PANEL["borewell_panel.parquet (Local Only)<br/>108,511 rows · 50 cols · 3.35 MB"]:::out
+            O_LATEST["borewell_latest_index.parquet (Serving)<br/>20,127 wells · 31 states · 68 cols · 1.66 MB"]:::out
+            O_RIVER["cpcb_river_latest.parquet (Serving)<br/>1,499 stations (2024) · 23 cols · 107 KB"]:::out
+        end
+
+        R_CGWB --> C1
+        R_GEO --> C2
+        C2 --> O_PANEL
+        C2 --> O_LATEST
+        R_RIV --> O_RIVER
+    end
+
+    subgraph P2["Pipeline 2: CPCB Verified Groundwater Index (scripts/build_cpcb_index.py)"]
+        direction LR
+        R_CPCB["8 Annual CPCB CSVs<br/>(2016–2022, 2024)<br/>water_quality_clean_*.csv"]:::raw
+        C_CPCB["Validation & Shift Quarantine:<br/>pH 0–14 · Temp -5–100°C · Min≤Mean≤Max<br/>Fix: Alipur Stn 3477 (2018 PDF p.12)<br/>CI Verified (--verify)"]:::proc
+        J_CPCB["Quarantined in .audit.json:<br/>2019: 425 pH-in-EC · 2020: 150 TDS-in-F<br/>2021: 1,901 pH, 1,244 TDS, 1,532 temp<br/>2024: 97 low-TDS/EC, 17 pH-in-temp<br/>Delhi 2021 pH/TDS remain null"]:::reject
+        O_CPCB["cpcb_groundwater_verified_v1.parquet<br/>5,149 rows · 39 cols · 259 KB<br/>+ .audit.json"]:::out
+        R_CPCB --> C_CPCB --> O_CPCB
+        C_CPCB -.-> J_CPCB
+    end
+
+    subgraph P3["Pipeline 3: Offline Geocoding Indexes"]
+        direction LR
+        R_PIN["India Post 2025 PIN GeoParquet<br/>(data.gov.in · GODL-India)"]:::raw
+        C_PIN["build_postcode_index.py<br/>unary_union → representative_point()"]:::proc
+        O_PIN["india_post_pin_index.parquet<br/>19,312 PINs · 5 cols · 616 KB"]:::out
+        R_STN["CPCB Station Catalog"]:::raw
+        C_STN["pregeocode_stations.py"]:::proc
+        O_STN["stations_geocoded.parquet<br/>4,327 rows · 8 cols · 155 KB"]:::out
+        R_PIN --> C_PIN --> O_PIN
+        R_STN --> C_STN --> O_STN
+    end
+
+    P1 ~~~ P2 ~~~ P3

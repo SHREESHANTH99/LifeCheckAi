@@ -1,8 +1,33 @@
-﻿# LifeCheck AI
+# LifeCheck AI
 
 LifeCheck AI is an environmental risk dashboard for Indian cities. Its domestic borewell engine estimates regional groundwater conditions for drinking, bathing, laundry, and appliances. The other views cover outdoor conditions, air quality, maps, alerts, and a grounded chat assistant.
 
-**Stack** Next.js 16, FastAPI, LightGBM, Parquet, and optional Redis.
+**Stack** Next.js 16, FastAPI, LightGBM, Parquet, Leaflet/OpenStreetMap, and optional Upstash Redis.  
+**Live App** [life-check-ai.vercel.app](https://life-check-ai.vercel.app) · Pure-black (`#000000`) dark mode and crisp editorial light mode.
+
+## Interface preview
+
+| Conditions Dashboard (Pure-Black Dark) | Conditions Dashboard (Light) |
+| --- | --- |
+| ![Conditions Dashboard Dark Mode](docs/previews/dashboard-dark.png) | ![Conditions Dashboard Light Mode](docs/previews/dashboard-light.png) |
+
+| Pan-India Borewell & Domestic Impact | Hazard & Conditions Map |
+| --- | --- |
+| ![Pan-India Water Quality](docs/previews/water-dark.png) | ![Conditions Map](docs/previews/map-light.png) |
+
+## Architecture
+
+Full source-traced system, data engineering, machine learning, inference, chatbot/voice, deployment, and lineage documentation is maintained under [`docs/architecture/`](docs/architecture/README.md) with 11 editable Mermaid sources (`.mmd`) and theme-compatible vector diagrams (`.svg`).
+
+- **[Architecture Documentation Index](docs/architecture/README.md)** — Index of all 11 diagrams and visual legend.
+- **[Consolidated Architecture Reference](docs/architecture/ARCHITECTURE.md)** — Deep technical breakdown covering all 34 API operations, verified datasets & source links, exact LightGBM training/inference gates, verified vs. planned deployment status, and documented vs. inferred design tradeoffs.
+
+| Architecture View | Diagram |
+| --- | --- |
+| Overall System & End-to-End Request Flow | [System Architecture](docs/architecture/01-overall-system-architecture.svg) · [Request Flow](docs/architecture/02-end-to-end-request-flow.svg) |
+| Data Engineering & Complete Lineage | [Data Pipeline](docs/architecture/03-data-engineering-pipeline.svg) · [Dataset-to-Model Lineage](docs/architecture/09-dataset-feature-model-lineage.svg) |
+| ML Training Pipelines (3 Separate Models) | [Domestic Borewell v2/v3](docs/architecture/04a-ml-training-domestic-water.svg) · [CPCB Chemical v6](docs/architecture/04b-ml-training-cpcb-water.svg) · [PM2.5 Bias v1](docs/architecture/04c-ml-training-aqi-bias.svg) |
+| Inference, Water Intelligence, Chat/Voice & Ops | [ML Inference](docs/architecture/05-ml-inference-pipeline.svg) · [Household Water](docs/architecture/06-household-water-intelligence.svg) · [Chat & Voice](docs/architecture/07-chatbot-voice-architecture.svg) · [Deployment & Reliability](docs/architecture/08-deployment-reliability-architecture.svg) |
 
 ## Water architecture
 

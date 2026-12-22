@@ -287,7 +287,7 @@ export function SearchBar({
               setQuery("");
               requestRemoteSuggestions("");
             }}
-            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-white/5 hover:text-text-primary"
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-bg-card-hover hover:text-text-primary"
             aria-label="Clear search"
           >
             <X size={14} aria-hidden="true" />
@@ -298,7 +298,7 @@ export function SearchBar({
           suppressHydrationWarning
           onClick={handleSubmit}
           disabled={isLoading || !query.trim()}
-          className="mr-1.5 flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-accent-primary text-[#0d1117] transition-all duration-150 hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+          className="mr-1.5 flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-accent-primary text-accent-ink transition-all duration-150 hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
           aria-label="Search"
         >
           {isLoading ? (
@@ -327,7 +327,7 @@ export function SearchBar({
       </div>
 
       {showDropdown && (
-        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-[60] rounded-xl border border-border-light bg-bg-card p-3 shadow-2xl">
+        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-[60] rounded-xl border border-border-light bg-bg-card p-3 shadow-popover">
           <div className="mb-2 flex items-center justify-between px-1">
             <p className="text-[11px] font-medium uppercase tracking-wider text-text-muted">Suggestions</p>
             <p className="text-[11px] text-text-muted">Enter to search</p>

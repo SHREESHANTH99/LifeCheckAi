@@ -1,0 +1,43 @@
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'Segoe UI, Inter, system-ui, sans-serif', 'fontSize': '13px', 'lineColor': '#475569', 'primaryColor': '#f1f5f9', 'primaryTextColor': '#0f172a', 'primaryBorderColor': '#475569', 'clusterBkg': '#f8fafc', 'clusterBorder': '#94a3b8'}}}%%
+flowchart TB
+    classDef client fill:#e0f2fe,stroke:#0284c7,color:#0f172a,stroke-width:1.5px
+    classDef backend fill:#ecfeff,stroke:#0e7490,color:#0f172a,stroke-width:1.5px
+    classDef ml fill:#ede9fe,stroke:#7c3aed,color:#0f172a,stroke-width:1.5px
+    classDef data fill:#dcfce7,stroke:#059669,color:#0f172a,stroke-width:1.5px
+    classDef ext fill:#fef3c7,stroke:#d97706,color:#0f172a,stroke-width:1.5px
+    classDef disabled fill:#f1f5f9,stroke:#94a3b8,color:#475569,stroke-dasharray: 5 5,stroke-width:1.5px
+
+    subgraph HOST_FE["1. Frontend · Next.js 16 (App Router) · Verified Live on Vercel"]
+        direction LR
+        FE_PAGES["6 Pages: /, /dashboard, /water, /map, /alerts, /chat<br/>Dual Theme (#000000 Dark + Light)<br/>TanStack Query · Zod Schemas"]:::client
+        FE_MAP["Leaflet + OpenStreetMap Client<br/>Public Raster Tiles + Attribution<br/>(Replaces Google Maps)"]:::client
+        FE_VOICE["Browser Web Speech API (Default)<br/>+ Optional Remote Audio Playback<br/>(POST /api/voice/speak)"]:::client
+    end
+
+    subgraph HOST_BE["2. Backend · FastAPI + Uvicorn (1 Worker) · Render Free (Planned / Unverified)"]
+        direction LR
+        API["FastAPI App (app/main.py)<br/>34 Operations · SlowAPI<br/>GZip · CORS · /health"]:::backend
+        ROUTES["6 Routers:<br/>safety · water · chat<br/>alerts · realtime · history"]:::backend
+        SVCS["12 Services:<br/>air · weather · open_meteo · openaq<br/>firms · sachet · maps · domestic_water<br/>ml · water · gemini · redis"]:::backend
+        CACHE["In-Process TTL Caches + Locks:<br/>snapshots 300s · air 300s<br/>domestic 24h · geocode 1h"]:::backend
+        API --> ROUTES --> SVCS
+        SVCS <--> CACHE
+    end
+
+    subgraph LOCAL_TIER["3. In-Repo ML Artifacts, Serving Parquet Stores & Optional Redis"]
+        direction LR
+        M_ALL["Serialized ML Bundles (models/):<br/>• domestic_water_suite.joblib (5.07 MB)<br/>• water_quality_model.joblib (489 KB)<br/>• aqi_bias_model.joblib (219 KB)"]:::ml
+        D_ALL["Checked-In Parquet Stores (data/):<br/>• borewell_latest_index (20,127 wells · 1.66 MB)<br/>• cpcb_groundwater_verified_v1 (5,149 · 259 KB)<br/>• cpcb_river_latest (1,499) · PINs (19,312) · stations (4,327)"]:::data
+        REDIS["Optional Shared State:<br/>Upstash Redis REST / REDIS_URL<br/>Atomic Lua · 15s Circuit Breaker<br/>Fallback: In-Memory StateStore"]:::data
+    end
+
+    subgraph EXT_TIER["4. External Integrations (Active Free-Tier vs. Gated / Disabled)"]
+        direction LR
+        E_LIVE["Active Free APIs:<br/>• OpenAQ v3 (25 km PM2.5/PM10)<br/>• Open-Meteo + CAMS (Weather/Air/48h/Geo)<br/>• NASA FIRMS (VIIRS 24h Fires)<br/>• NDMA SACHET RSS/CAP + IMD S3 Fallback"]:::ext
+        E_OPT["Optional Free-Tier Gated:<br/>• ElevenLabs TTS (/v1/user/subscription<br/>  tier=='free' & quota check)<br/>• OpenStreetMap Public Tiles (Client)"]:::ext
+        E_OFF["Gated / Disabled / Removed:<br/>• Gemini & Groq (LLM_FREE_TIER_CONFIRMED=false)<br/>• DeepSeek (ENABLE_DEEPSEEK=false)<br/>• Google Maps/Pollen/Weather & SpaceTimeDB (Removed)"]:::disabled
+    end
+
+    HOST_FE -->|"HTTPS JSON / SSE"| HOST_BE
+    HOST_BE -->|"Lazy Load + SHA-256 / BallTree / REST"| LOCAL_TIER
+    HOST_BE -->|"Live Free Feeds & Gated Fallbacks"| EXT_TIER

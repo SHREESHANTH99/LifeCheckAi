@@ -1,0 +1,35 @@
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'Inter, Segoe UI, system-ui, sans-serif', 'fontSize': '13px', 'lineColor': '#64748b', 'primaryColor': '#f1f5f9', 'primaryTextColor': '#0f172a', 'primaryBorderColor': '#475569', 'clusterBkg': '#f8fafc', 'clusterBorder': '#94a3b8'}}}%%
+flowchart TB
+    classDef data fill:#dcfce7,stroke:#059669,color:#0f172a,stroke-width:1.5px
+    classDef feat fill:#e0f2fe,stroke:#0284c7,color:#0f172a,stroke-width:1.5px
+    classDef train fill:#ede9fe,stroke:#7c3aed,color:#0f172a,stroke-width:1.5px
+    classDef gate fill:#fef3c7,stroke:#d97706,color:#0f172a,stroke-width:1.5px
+    classDef reject fill:#fee2e2,stroke:#dc2626,color:#0f172a,stroke-width:1.5px
+
+    SRC["borewell_panel.parquet<br/>108,511 samples (2010–2025) · 7 Targets:<br/>hardness, tds, chloride, ph, iron, sulphate, alkalinity<br/>(nitrate & fluoride untrained: absent in CGWB)"]:::data
+
+    subgraph V2["Stage A: v2 Baseline Training (scripts/train_domestic_water_models.py)"]
+        V2_FEAT["16 Causal Features:<br/>Base (9): lat, lon, aquifer_pas_code, aquifer_mas_name, state,<br/>prior_year latest_gwl_m, prior_year slope, month, is_post_monsoon<br/>Lags (6): lag1_val, lag2_val, yoy_delta, years_since_lag1, lag1_ec, lag1_ph<br/>Spatial (1): idw5_other_stations (Haversine, 0.1 km floor)"]:::feat
+        V2_SPLIT["Leakage-Free Validation:<br/>• Temporal: Train ≤ 2021 → Holdout 2022–2025 (history frozen)<br/>• Spatial: 5-Fold GroupKFold by state|district (all 6 lags masked)<br/>• 25% Random Lag Dropout + 99.5% target cap + log1p (identity for pH)"]:::feat
+        V2_ALG["LGBMRegressor (7 targets):<br/>n_estimators=240 · max_depth=6 · num_leaves=31 · lr=0.05<br/>min_child_samples=25 · subsample=0.85 · colsample=0.85"]:::train
+        V2_RES["Empirical p10–p90 Signed Residual Quantiles<br/>(stratified: with_lag / without_lag / overall)<br/>+ Refit on all years for deployment"]:::train
+    end
+
+    subgraph V3["Stage B: v3 Benchmark & Promotion Gates (benchmark_domestic_water_v3.py & package_domestic_water_v3.py)"]
+        V3_FEAT["Extended v3 Spatial + Ion Features (domestic_water_features.py):<br/>8-NN values & distances · IDW (15/50/150 km) · neighbor IQR/STD<br/>Same-aquifer IDW5 · 30°/45°/60° rotations<br/>Stoichiometric TH, TDS/EC, Ca/Mg, Cl/SO4, Cl/Alk ratios"]:::feat
+        V3_MODELS["3 Candidate Model Families (LGBM n_est=150, min_child=40, L1=0.1, L2=2):<br/>1. Dual-Regime Point (monitored residual + spatial RFSI, L1/Huber/L2)<br/>2. Calibrated Exceedance Classifiers (monotone binary + Isotonic/Platt)<br/>3. Split-Conformal Quantile Regression (alpha=0.10 & 0.90)"]:::train
+
+        GATE{"Strict Promotion Gates<br/>vs. Frozen v2 Baseline<br/>(SHA-256 Verified)"}:::gate
+
+        PASS["PROMOTED TO SERVING:<br/>• Point v3: pH ONLY (Temporal MAE 0.305 vs 0.308; Spatial 0.320 vs 0.325)<br/>• Classifiers: TDS > 500 (AUC 0.723/0.686, ECE 0.089/0.054)<br/>  & Chloride > 250 (AUC 0.801/0.785, ECE 0.086/0.053)<br/>• Retained v2 Point: Hardness, TDS, Chloride, Sulphate, Iron (≤15km)<br/>• Retained Empirical Bands (80% holdout coverage)"]:::data
+
+        FAIL["WITHHELD / REJECTED (V3_REVIEW.md):<br/>• v3 Point for Hardness/TDS/Chloride/Sulphate/Alkalinity (missed MAE gate)<br/>• v3 Iron Point (negative spatial R² = -0.017)<br/>• Hardness Classifier (ECE 0.150 > 0.10) & Iron Classifier (only 2 pos in 2021)<br/>• All 4 Split-CQR Bands (wider than v2 by 13.9%–211.1%)<br/>• Aquifer Residual Smoothing & EC-Anchored TDS"]:::reject
+    end
+
+    ART["Serialized Artifacts (lifecheckai/backend/models/):<br/>• domestic_water_suite.joblib (5.07 MB, compress=3, <12 MB gate)<br/>• domestic_water_metrics.json (71.7 KB, SHA-256 linked)"]:::data
+
+    SRC --> V2_FEAT --> V2_SPLIT --> V2_ALG --> V2_RES
+    SRC --> V3_FEAT --> V3_MODELS --> GATE
+    V2_RES --> GATE
+    GATE -->|Passed| PASS --> ART
+    GATE -->|Failed| FAIL

@@ -53,7 +53,7 @@ export const VoiceSettingsPanel: React.FC<VoiceSettingsPanelProps> = ({ embedded
               className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
                 settings.proactiveAlertsEnabled
                   ? "border-accent-primary bg-accent-primary"
-                  : "border-border-light bg-bg-card"
+                  : "border-border-light bg-border-default"
               }`}
             >
               <span
@@ -85,7 +85,7 @@ export const VoiceSettingsPanel: React.FC<VoiceSettingsPanelProps> = ({ embedded
               className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
                 settings.chatVoiceModeEnabled
                   ? "border-accent-primary bg-accent-primary"
-                  : "border-border-light bg-bg-card"
+                  : "border-border-light bg-border-default"
               }`}
             >
               <span
