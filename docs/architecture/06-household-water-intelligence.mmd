@@ -1,0 +1,33 @@
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'Segoe UI, Inter, system-ui, sans-serif', 'fontSize': '13px', 'lineColor': '#475569', 'primaryColor': '#f1f5f9', 'primaryTextColor': '#0f172a', 'primaryBorderColor': '#475569', 'clusterBkg': '#f8fafc', 'clusterBorder': '#94a3b8'}}}%%
+flowchart TB
+    classDef input fill:#e0f2fe,stroke:#0284c7,color:#0f172a,stroke-width:1.5px
+    classDef geo fill:#dcfce7,stroke:#059669,color:#0f172a,stroke-width:1.5px
+    classDef ml fill:#ede9fe,stroke:#7c3aed,color:#0f172a,stroke-width:1.5px
+    classDef rule fill:#fef3c7,stroke:#d97706,color:#0f172a,stroke-width:1.5px
+    classDef ui fill:#ecfeff,stroke:#0e7490,color:#0f172a,stroke-width:1.5px
+
+    subgraph ST1["Stage 1: Request Resolution & Spatial Borewell / River Indexing"]
+        direction LR
+        REQ["GET /api/water/domestic-impact<br/>city / PIN / lat & lon (India bbox)<br/>24h TTLCache (512 · 32 striped locks)"]:::input
+        LOC["Location Resolution (maps_service.py)<br/>Coords → Open-Meteo → 19,312 PINs<br/>→ 20,127 CGWB Gazetteer"]:::geo
+        BALL["BallTree Haversine Lookups:<br/>20,127 CGWB Borewells (k=5)<br/>Sparse measured trees (TH, TDS, Fe)<br/>CPCB 2024 River Tree (1,499 · ≤25 km)"]:::geo
+        REQ --> LOC --> BALL
+    end
+
+    subgraph ST2["Stage 2: Spatial Confidence, Observed IDW & Layer 1 ML Forecasting"]
+        direction LR
+        CONF{"Spatial Confidence:<br/>≤10 km → high (local)<br/>10–25 km → medium (nearby)<br/>&gt;25 km → low (regional fallback)"}:::rule
+        OBS["Observed Chemistry (IDW ≤30 km;<br/>≤15 km for Iron) + NAQUIM Aquifer<br/>+ GWL Depth/Slope + IMD 2026 Rain"]:::geo
+        FORE["Layer 1 ML Forecasts:<br/>v3 pH · v2 TH/TDS/Cl/SO4/Fe (≤15km)<br/>Alkalinity / &gt;25 km → persistence<br/>Isotonic P(TDS&gt;500, Cl&gt;250) ≤25 km<br/>p10–p90 Bands + TreeSHAP (TH & TDS)"]:::ml
+        CONF --> OBS --> FORE
+    end
+
+    subgraph ST3["Stage 3: Layer 2 BIS Rules, Honesty Disclosure & Frontend Rendering"]
+        direction LR
+        RULES["Deterministic Rules (Current & 1-Yr):<br/>1. Drinking: BIS IS 10500:2012 (Amd 1–4)<br/>2. Bathing: Hardness bands, pH, Iron<br/>3. Laundry: Iron stain (&gt;0.3/1.0), TDS<br/>4. Appliances: Scale + Cl/pH corrosion"]:::rule
+        GAPS["Untested Disclosure & Treatment:<br/>untested_critical_params: Nitrate, F,<br/>E. coli, Total Coliform · River separate<br/>P1: RO or UV+UF · Iron / Softener"]:::rule
+        RESP["/water (DomesticWaterExperience.tsx)<br/>Provenance · 4 Household Tabs · Meters<br/>Treatment · Chemistry · SHAP · River"]:::ui
+        RULES --> GAPS --> RESP
+    end
+
+    ST1 --> ST2 --> ST3

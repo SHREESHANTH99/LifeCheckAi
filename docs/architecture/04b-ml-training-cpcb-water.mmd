@@ -1,0 +1,26 @@
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'Segoe UI, Inter, system-ui, sans-serif', 'fontSize': '13px', 'lineColor': '#475569', 'primaryColor': '#f1f5f9', 'primaryTextColor': '#0f172a', 'primaryBorderColor': '#475569', 'clusterBkg': '#f8fafc', 'clusterBorder': '#94a3b8'}}}%%
+flowchart TB
+    classDef data fill:#dcfce7,stroke:#059669,color:#0f172a,stroke-width:1.5px
+    classDef feat fill:#e0f2fe,stroke:#0284c7,color:#0f172a,stroke-width:1.5px
+    classDef train fill:#ede9fe,stroke:#7c3aed,color:#0f172a,stroke-width:1.5px
+    classDef metric fill:#fef3c7,stroke:#d97706,color:#0f172a,stroke-width:1.5px
+
+    subgraph S1["Stage 1: Data Loading, Labeling & Feature Engineering (app/services/ml_service.py)"]
+        direction LR
+        SRC["cpcb_groundwater_verified_v1.parquet<br/>5,149 verified rows (2016–2022, 2024)<br/>Filter: water_source == 'groundwater'"]:::data
+        PANEL["build_station_panel()<br/>Group by (state, station_code, year)<br/>Mean/Min/Max after range checks"]:::feat
+        LABEL["Target: will_breach_chemical_bis_next_year<br/>Shifted(-1) next observed station-year<br/>7 BIS chemical params (NaN preserved)"]:::feat
+        FEATS["29 Features (FEATURE_COLUMNS):<br/>9 current + 9 lag-1 + 9 YoY deltas<br/>+ 2 backward merge_asof breach rates<br/>(station_breach_rate, state_breach_rate)"]:::feat
+        SRC --> PANEL --> LABEL --> FEATS
+    end
+
+    subgraph S2["Stage 2: Dual Validation, LightGBM Training & Atomic Serialization"]
+        direction LR
+        SPLIT["Dual Validation:<br/>1. Temporal: train ≤2022 → test 2024<br/>2. Spatial: 5-Fold GroupKFold (station_code)<br/>Breach rates refit inside each fold"]:::feat
+        ALG["LGBMClassifier (v6):<br/>binary · n_est=200 · lr=0.05 · depth=5<br/>leaves=15 · min_child=20 · sub/col=0.8<br/>reg_lambda=1.0 · seed=42"]:::train
+        EVAL["Verified v6 Metrics:<br/>Temporal (2024): ROC-AUC 0.8418<br/>PR-AUC 0.7262 · Accuracy 0.7833<br/>5-Fold Station CV AUC: 0.8454"]:::metric
+        ART["Final Refit → Atomic Save:<br/>models/water_quality_model.joblib<br/>489 KB (model + histories +<br/>feature_columns + metrics + version)"]:::data
+        SPLIT --> ALG --> EVAL --> ART
+    end
+
+    S1 --> S2

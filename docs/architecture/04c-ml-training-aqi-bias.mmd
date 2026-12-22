@@ -1,0 +1,26 @@
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'Inter, Segoe UI, system-ui, sans-serif', 'fontSize': '13px', 'lineColor': '#64748b', 'primaryColor': '#f1f5f9', 'primaryTextColor': '#0f172a', 'primaryBorderColor': '#475569', 'clusterBkg': '#f8fafc', 'clusterBorder': '#94a3b8'}}}%%
+flowchart TB
+    classDef ext fill:#fef3c7,stroke:#d97706,color:#0f172a,stroke-width:1.5px
+    classDef feat fill:#e0f2fe,stroke:#0284c7,color:#0f172a,stroke-width:1.5px
+    classDef train fill:#ede9fe,stroke:#7c3aed,color:#0f172a,stroke-width:1.5px
+    classDef data fill:#dcfce7,stroke:#059669,color:#0f172a,stroke-width:1.5px
+
+    subgraph RAW["60-Day Live Training Data Ingestion (scripts/train_aqi_bias_model.py)"]
+        S_OAQ["OpenAQ v3 Hourly PM2.5 (µg/m³, param_id=2)<br/>4 Metro Cities (Delhi, Mumbai, Bengaluru, Chennai)<br/>Fixed ground sensors within 25 km (≥24 aligned hours/city)"]:::ext
+        S_OM_AIR["Open-Meteo Air Quality API (CAMS)<br/>past_days=60 · pm2_5, pm10, nitrogen_dioxide, ozone"]:::ext
+        S_OM_WX["Open-Meteo Historical Forecast API<br/>temperature_2m, relative_humidity_2m,<br/>wind_speed_10m, wind_direction_10m"]:::ext
+    end
+
+    ALIGN["UTC Hourly Alignment & Cleaning:<br/>Floor (period_start + 30 min) to nearest UTC hour<br/>Filter actual_pm25 ≥ 0 & finite · One-to-one merge on UTC time"]:::feat
+
+    FEATS["11 Features (FEATURES) + Residual Target:<br/>• 4 CAMS Air Features: pm2_5, pm10, nitrogen_dioxide, ozone<br/>• 4 Weather Features: temp, humidity, wind_speed, wind_direction<br/>• 3 Spatiotemporal Features: city_code (0–3), local_hour_sin, local_hour_cos (IST UTC+5:30)<br/>• Target y = actual_pm25 − openmeteo_pm25"]:::feat
+
+    SPLIT["Chronological Split (chronological_split):<br/>First 80% distinct UTC timestamps (Train) → Last 20% (Holdout)<br/>Strict temporal separation prevents intraday leakage"]:::feat
+
+    ALG["LGBMRegressor (aqi-pm25-residual-lightgbm-v1):<br/>objective='regression_l1' (MAE loss) · n_estimators=150<br/>num_leaves=15 · lr=0.05 · reg_lambda=1.0 · seed=42 · n_jobs=2"]:::train
+
+    EVAL["Holdout Evaluation:<br/>corrected_pm25 = max(0, openmeteo_pm25 + predicted_residual)<br/>Compares raw_mae vs. corrected_mae & mae_reduction_pct"]:::feat
+
+    ART["Atomic Serialization:<br/>lifecheckai/backend/models/aqi_bias_model.joblib (219 KB)<br/>Bundle: model + stations (lat/lon) + city_codes + metrics<br/>Applied at inference ONLY within 25 km of trained metro stations"]:::data
+
+    S_OAQ & S_OM_AIR & S_OM_WX --> ALIGN --> FEATS --> SPLIT --> ALG --> EVAL --> ART

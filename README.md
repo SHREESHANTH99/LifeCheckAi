@@ -15,6 +15,20 @@ LifeCheck AI is an environmental risk dashboard for Indian cities. Its domestic 
 | --- | --- |
 | ![Pan-India Water Quality](docs/previews/water-dark.png) | ![Conditions Map](docs/previews/map-light.png) |
 
+## Architecture
+
+Full source-traced system, data engineering, machine learning, inference, chatbot/voice, deployment, and lineage documentation is maintained under [`docs/architecture/`](docs/architecture/README.md) with 11 editable Mermaid sources (`.mmd`) and theme-compatible vector diagrams (`.svg`).
+
+- **[Architecture Documentation Index](docs/architecture/README.md)** — Index of all 11 diagrams and visual legend.
+- **[Consolidated Architecture Reference](docs/architecture/ARCHITECTURE.md)** — Deep technical breakdown covering all 34 API operations, verified datasets & source links, exact LightGBM training/inference gates, verified vs. planned deployment status, and documented vs. inferred design tradeoffs.
+
+| Architecture View | Diagram |
+| --- | --- |
+| Overall System & End-to-End Request Flow | [System Architecture](docs/architecture/01-overall-system-architecture.svg) · [Request Flow](docs/architecture/02-end-to-end-request-flow.svg) |
+| Data Engineering & Complete Lineage | [Data Pipeline](docs/architecture/03-data-engineering-pipeline.svg) · [Dataset-to-Model Lineage](docs/architecture/09-dataset-feature-model-lineage.svg) |
+| ML Training Pipelines (3 Separate Models) | [Domestic Borewell v2/v3](docs/architecture/04a-ml-training-domestic-water.svg) · [CPCB Chemical v6](docs/architecture/04b-ml-training-cpcb-water.svg) · [PM2.5 Bias v1](docs/architecture/04c-ml-training-aqi-bias.svg) |
+| Inference, Water Intelligence, Chat/Voice & Ops | [ML Inference](docs/architecture/05-ml-inference-pipeline.svg) · [Household Water](docs/architecture/06-household-water-intelligence.svg) · [Chat & Voice](docs/architecture/07-chatbot-voice-architecture.svg) · [Deployment & Reliability](docs/architecture/08-deployment-reliability-architecture.svg) |
+
 ## Water architecture
 
 1. **Offline feature store.** The CGWB pipeline cleaned 108,511 historical samples into an index of 20,127 borewells across 31 states and union territories. NAQUIM aquifer polygons matched 20,114 stations in EPSG:7755, approximately 99.935%, including the 5 km edge fallback. All 20,127 stations matched 2021–2025 groundwater-level context through a nearby well or district fallback. Depletion slopes were available for 16,914 stations. The engine keeps 1,499 CPCB 2024 river stations in a separate lookup. [Feature-store builder](lifecheckai/backend/scripts/build_pan_india_water_store.py)
