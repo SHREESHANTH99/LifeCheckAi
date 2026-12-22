@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { Analytics } from "@vercel/analytics/next";
+import { ClientLayout } from "./client-layout";
 import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://life-check-ai.vercel.app"),
-  title: "LifeCheck AI — Real-time Safety Intelligence",
+  title: "LifeCheck AI — Environmental Safety Intelligence",
   description:
-    "Real-time air quality, weather safety, pollen levels, and AI-powered health alerts for any city. Stay safe with LifeCheck AI.",
+    "Clear, factual air quality, weather, groundwater, and environmental hazard intelligence for Indian cities.",
 };
 
 export default function RootLayout({
@@ -16,13 +17,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body suppressHydrationWarning className="relative min-h-screen">
+      <body suppressHydrationWarning className="relative min-h-screen bg-bg-primary text-text-primary antialiased">
         <ClientLayout>{children}</ClientLayout>
         {process.env.VERCEL === "1" && <Analytics />}
       </body>
     </html>
   );
 }
-
-// Client layout wrapper (separate component for "use client" boundary)
-import { ClientLayout } from "./client-layout";

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Mic, MicOff, Send } from "lucide-react";
 
 type Recognition = {
   lang: string;
@@ -16,18 +17,29 @@ type SpeechWindow = {
   webkitSpeechRecognition?: new () => Recognition;
 };
 
-export function ChatInput({ value, onChange, onSend, isStreaming }: {
-  value: string; onChange: (text: string) => void; onSend: (text: string) => void; isStreaming?: boolean;
+export function ChatInput({
+  value,
+  onChange,
+  onSend,
+  isStreaming,
+}: {
+  value: string;
+  onChange: (text: string) => void;
+  onSend: (text: string) => void;
+  isStreaming?: boolean;
 }) {
   const recognition = useRef<Recognition | null>(null);
   const [listening, setListening] = useState(false);
   const [status, setStatus] = useState("");
 
-  useEffect(() => () => {
-    if (!recognition.current) return;
-    recognition.current.onend = recognition.current.onerror = recognition.current.onresult = null;
-    recognition.current.abort();
-  }, []);
+  useEffect(
+    () => () => {
+      if (!recognition.current) return;
+      recognition.current.onend = recognition.current.onerror = recognition.current.onresult = null;
+      recognition.current.abort();
+    },
+    [],
+  );
 
   function toggleMic() {
     setStatus("");
@@ -53,7 +65,9 @@ export function ChatInput({ value, onChange, onSend, isStreaming }: {
           setListening(false);
         }
       };
-      input.onresult = event => { if (recognition.current === input) onChange(event.results[0]?.[0]?.transcript ?? ""); };
+      input.onresult = (event) => {
+        if (recognition.current === input) onChange(event.results[0]?.[0]?.transcript ?? "");
+      };
       input.onerror = () => {
         if (recognition.current === input) {
           recognition.current = null;
@@ -74,23 +88,57 @@ export function ChatInput({ value, onChange, onSend, isStreaming }: {
     if (value.trim() && !isStreaming) onSend(value.trim());
   }
 
-  return <form className="space-y-2" onSubmit={event => { event.preventDefault(); send(); }}>
-    <label htmlFor="chat-question" className="text-sm font-medium">Your question</label>
-    <textarea id="chat-question" rows={3} value={value} onChange={event => onChange(event.target.value)}
-      onKeyDown={event => {
-        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !isStreaming) {
-          event.preventDefault();
-          send();
-        }
+  return (
+    <form
+      className="space-y-3 rounded-card border border-border-default bg-bg-card p-4 shadow-card"
+      onSubmit={(event) => {
+        event.preventDefault();
+        send();
       }}
-      className="w-full resize-y rounded-lg border border-border-default bg-bg-card p-3 text-base"
-    />
-    <div className="flex flex-wrap gap-2">
-      <button type="submit" className="btn-primary" disabled={!value.trim() || isStreaming}>Send question</button>
-      <button type="button" className="rounded-lg border border-border-default px-3 py-2 text-sm" onClick={toggleMic}>
-        {listening ? "Stop microphone" : "Use microphone"}
-      </button>
-    </div>
-    {status && <p role="status" className="text-sm text-text-secondary">{status}</p>}
-  </form>;
+    >
+      <label htmlFor="chat-question" className="block text-xs font-medium uppercase tracking-wider text-text-muted">
+        Your question
+      </label>
+      <textarea
+        id="chat-question"
+        rows={3}
+        value={value}
+        placeholder="Ask about current AQI, safe outdoor times, weather precautions, or groundwater quality…"
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !isStreaming) {
+            event.preventDefault();
+            send();
+          }
+        }}
+        className="w-full resize-y rounded-xl border border-border-default bg-bg-secondary/60 p-3 text-sm text-text-primary placeholder-text-muted outline-none transition-colors focus:border-accent-primary/70"
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" className="btn-primary" disabled={!value.trim() || isStreaming}>
+            <Send size={14} aria-hidden="true" />
+            Send question
+          </button>
+          <button
+            type="button"
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors ${
+              listening
+                ? "border-danger/50 bg-danger/10 text-danger"
+                : "border-border-default bg-bg-secondary text-text-secondary hover:border-border-light hover:text-text-primary"
+            }`}
+            onClick={toggleMic}
+          >
+            {listening ? <MicOff size={14} aria-hidden="true" /> : <Mic size={14} aria-hidden="true" />}
+            {listening ? "Stop microphone" : "Use microphone"}
+          </button>
+        </div>
+        <span className="hidden text-xs text-text-muted sm:inline">Enter to send · Shift+Enter for new line</span>
+      </div>
+      {status && (
+        <p role="status" className="text-xs text-text-secondary">
+          {status}
+        </p>
+      )}
+    </form>
+  );
 }

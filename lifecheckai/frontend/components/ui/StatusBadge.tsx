@@ -6,49 +6,51 @@ type Status = "SAFE" | "CAUTION" | "UNSAFE" | "UNKNOWN";
 
 interface StatusBadgeProps {
   status: Status;
+  label?: string;
   className?: string;
 }
 
 const statusConfig: Record<Status, { bg: string; border: string; text: string; dot: string }> = {
   SAFE: {
-    bg: "bg-safe/15",
-    border: "border-safe/40",
+    bg: "bg-safe/10",
+    border: "border-safe/35",
     text: "text-safe",
     dot: "bg-safe",
   },
   CAUTION: {
-    bg: "bg-caution/15",
-    border: "border-caution/40",
-    text: "text-caution",
-    dot: "bg-caution",
+    bg: "bg-warning/10",
+    border: "border-warning/35",
+    text: "text-warning",
+    dot: "bg-warning",
   },
   UNSAFE: {
-    bg: "bg-unsafe/15",
-    border: "border-unsafe/40",
-    text: "text-unsafe",
-    dot: "bg-unsafe",
+    bg: "bg-danger/10",
+    border: "border-danger/35",
+    text: "text-danger",
+    dot: "bg-danger",
   },
   UNKNOWN: {
-    bg: "bg-text-muted/15",
-    border: "border-text-muted/40",
-    text: "text-text-muted",
+    bg: "bg-bg-secondary",
+    border: "border-border-default",
+    text: "text-text-secondary",
     dot: "bg-text-muted",
   },
 };
 
-export function StatusBadge({ status, className = "" }: StatusBadgeProps) {
+export function StatusBadge({ status, label, className = "" }: StatusBadgeProps) {
   const config = statusConfig[status] || statusConfig.UNKNOWN;
 
   return (
     <span
-      className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold border ${config.bg} ${config.border} ${config.text} ${className}`}
+      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${config.bg} ${config.border} ${config.text} ${className}`}
     >
       <motion.span
-        className={`w-2 h-2 rounded-full ${config.dot}`}
-        animate={{ opacity: [1, 0.4, 1] }}
-        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        aria-hidden="true"
+        className={`h-2 w-2 rounded-full ${config.dot}`}
+        animate={{ opacity: [1, 0.45, 1] }}
+        transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
       />
-      {status}
+      {label ?? status}
     </span>
   );
 }

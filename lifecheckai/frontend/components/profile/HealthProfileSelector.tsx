@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { UserCheck, ChevronDown, ChevronUp } from "lucide-react";
 
 export type HealthProfile =
   | "general"
@@ -42,8 +43,12 @@ export function HealthProfileSelector({ onProfileChange, embedded = false }: Hea
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<HealthProfile>(() => {
     if (typeof window === "undefined") return "general";
-    const saved = localStorage.getItem(STORAGE_KEY) as HealthProfile | null;
-    return PROFILES.some((item) => item.id === saved) ? (saved as HealthProfile) : "general";
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY) as HealthProfile | null;
+      return PROFILES.some((item) => item.id === saved) ? (saved as HealthProfile) : "general";
+    } catch {
+      return "general";
+    }
   });
 
   useEffect(() => {
@@ -53,12 +58,16 @@ export function HealthProfileSelector({ onProfileChange, embedded = false }: Hea
 
   const current = useMemo(
     () => PROFILES.find((item) => item.id === selected) || PROFILES[0],
-    [selected]
+    [selected],
   );
 
   const applyProfile = () => {
     const config = PROFILES.find((item) => item.id === selected) || PROFILES[0];
-    localStorage.setItem(STORAGE_KEY, config.id);
+    try {
+      localStorage.setItem(STORAGE_KEY, config.id);
+    } catch {
+      // ignore storage failure
+    }
     onProfileChange(config.id, config);
     setExpanded(false);
   };
@@ -72,43 +81,58 @@ export function HealthProfileSelector({ onProfileChange, embedded = false }: Hea
   return (
     <div className={embedded ? "w-full" : "card"}>
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-text-secondary">
-          Your Profile: <span className="text-text-primary font-semibold">{current.emoji} {current.label}</span>
-        </p>
-        <button onClick={() => setExpanded((prev) => !prev)} className="text-sm text-accent-blue hover:text-accent-primary cursor-pointer min-h-11 px-2">
+        <div className="flex items-center gap-2.5 text-sm">
+          <UserCheck size={16} className="shrink-0 text-accent-primary" aria-hidden="true" />
+          <p className="text-text-secondary">
+            Sensitivity profile:{" "}
+            <span className="font-semibold text-text-primary">{current.label}</span>
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((prev) => !prev)}
+          className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg border border-border-default bg-bg-secondary px-3 text-xs font-medium text-accent-primary transition-colors hover:border-accent-primary/50"
+        >
           {expanded ? "Close" : "Change"}
+          {expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
         </button>
       </div>
 
       <AnimatePresence>
         {expanded && (
           <motion.div
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
+            exit={{ opacity: 0, y: 6 }}
+            transition={{ duration: 0.18 }}
             className="mt-4"
           >
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-              {PROFILES.map((profile) => (
-                <button
-                  key={profile.id}
-                  onClick={() => setSelected(profile.id)}
-                  className={`text-left rounded-xl border p-3 min-h-24 cursor-pointer transition-colors ${
-                    selected === profile.id
-                      ? "border-accent-blue bg-accent-blue/10"
-                      : "border-border-default bg-bg-secondary/40 hover:border-border-light"
-                  }`}
-                >
-                  <p className="text-2xl mb-1">{profile.emoji}</p>
-                  <p className="text-sm font-semibold text-text-primary">{profile.label}</p>
-                  <p className="text-xs text-text-secondary mt-1">{profile.description}</p>
-                </button>
-              ))}
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {PROFILES.map((profile) => {
+                const isSelected = selected === profile.id;
+                return (
+                  <button
+                    key={profile.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelected(profile.id)}
+                    className={`min-h-20 cursor-pointer rounded-xl border p-3 text-left transition-colors ${
+                      isSelected
+                        ? "border-accent-primary bg-accent-primary/10"
+                        : "border-border-default bg-bg-secondary/50 hover:border-border-light"
+                    }`}
+                  >
+                    <p className="text-sm font-semibold text-text-primary">{profile.label}</p>
+                    <p className="mt-1 text-xs leading-snug text-text-secondary">{profile.description}</p>
+                  </button>
+                );
+              })}
             </div>
-            <button onClick={applyProfile} className="mt-4 w-full min-h-11 rounded-lg bg-accent-blue text-white text-sm font-medium cursor-pointer">
-              Apply Profile
+            <button type="button" onClick={applyProfile} className="btn-primary mt-4 w-full">
+              Apply profile
             </button>
-            <p className="text-xs text-text-muted mt-2">Profile affects risk scores and AI recommendations.</p>
+            <p className="mt-2 text-xs text-text-muted">Adjusts outdoor risk warnings to match your sensitivity.</p>
           </motion.div>
         )}
       </AnimatePresence>

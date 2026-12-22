@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -14,10 +14,10 @@ function WaterRoute() {
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-8 sm:py-9">
       <DomesticWaterExperience key={city} initialCity={city} />
-      <details className="rounded-xl border border-border-default p-4"
+      <details className="rounded-card border border-border-default bg-bg-card p-5 shadow-card"
         open={requestedState ? true : undefined}
         onToggle={event => { if (event.currentTarget.open) setExplorerOpened(true); }}>
-        <summary className="cursor-pointer font-semibold">Explore historical state and station records</summary>
+        <summary className="cursor-pointer text-sm font-semibold text-text-primary">Explore historical state and station records</summary>
         {(explorerOpened || requestedState) && <WaterStationExplorer key={requestedState} requestedState={requestedState} />}
       </details>
     </div>

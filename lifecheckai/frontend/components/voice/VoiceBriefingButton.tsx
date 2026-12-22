@@ -15,7 +15,6 @@ interface VoiceBriefingButtonProps {
 
 export function VoiceBriefingButton({ safetyData }: VoiceBriefingButtonProps) {
   const [state, setState] = useState<AudioState>("idle");
-
   const disabled = useMemo(() => !safetyData, [safetyData]);
 
   useEffect(() => {
@@ -74,50 +73,40 @@ export function VoiceBriefingButton({ safetyData }: VoiceBriefingButtonProps) {
 
   const icon =
     state === "loading" ? (
-      <Loader2 size={18} className="animate-spin" />
+      <Loader2 size={16} className="animate-spin" aria-hidden="true" />
     ) : state === "playing" ? (
-      <Square size={18} />
+      <Square size={15} aria-hidden="true" />
     ) : state === "error" ? (
-      <VolumeX size={18} />
+      <VolumeX size={16} aria-hidden="true" />
     ) : (
-      <Volume2 size={18} />
+      <Volume2 size={16} aria-hidden="true" />
     );
+
+  const label =
+    state === "loading"
+      ? "Preparing…"
+      : state === "playing"
+      ? "Stop briefing"
+      : state === "error"
+      ? "Audio unavailable"
+      : "Listen";
 
   return (
     <motion.button
-      whileTap={{ scale: 0.96 }}
+      type="button"
+      whileTap={{ scale: 0.97 }}
       onClick={onClick}
       disabled={disabled}
-      className={`fixed z-[70] bottom-6 right-6 min-w-14 min-h-14 rounded-full border flex items-center justify-center gap-2 px-4 ${
+      className={`fixed bottom-5 right-5 z-[70] flex min-h-11 items-center justify-center gap-2 rounded-full border px-4 text-xs font-semibold shadow-xl backdrop-blur-md transition-colors ${
         state === "error"
-          ? "border-unsafe/50 text-unsafe bg-unsafe/10"
-          : "border-accent-blue/60 text-accent-primary bg-bg-card/95"
-      } ${disabled ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}
-      title="Listen to Safety Briefing"
-      aria-label="Listen to Safety Briefing"
+          ? "border-danger/50 bg-bg-card/95 text-danger"
+          : "border-accent-primary/45 bg-bg-card/95 text-text-primary hover:border-accent-primary"
+      } ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+      title="Listen to spoken safety briefing"
+      aria-label={state === "playing" ? "Stop safety briefing" : "Listen to safety briefing"}
     >
-      {icon}
-      {(state === "loading" || state === "playing" || state === "error") && (
-        <span className="text-xs pr-1">
-          {state === "loading"
-            ? "Generating..."
-            : state === "playing"
-            ? "Playing..."
-            : "Audio unavailable"}
-        </span>
-      )}
-      {state === "playing" && (
-        <span className="inline-flex items-end gap-0.5 h-4 ml-1">
-          {[0, 1, 2].map((bar) => (
-            <motion.span
-              key={bar}
-              className="w-1 rounded-full bg-accent-primary"
-              animate={{ height: [6, 14, 8, 12, 6] }}
-              transition={{ duration: 0.9, repeat: Infinity, delay: bar * 0.12 }}
-            />
-          ))}
-        </span>
-      )}
+      <span className="text-accent-primary">{icon}</span>
+      <span>{label}</span>
     </motion.button>
   );
 }

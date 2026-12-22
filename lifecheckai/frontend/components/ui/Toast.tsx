@@ -13,18 +13,17 @@ interface Toast {
 }
 
 const toastConfig: Record<ToastType, { icon: typeof CheckCircle; color: string; bg: string; border: string }> = {
-  success: { icon: CheckCircle, color: "text-safe", bg: "bg-safe/10", border: "border-safe/30" },
-  error: { icon: AlertOctagon, color: "text-unsafe", bg: "bg-unsafe/10", border: "border-unsafe/30" },
-  warning: { icon: AlertTriangle, color: "text-caution", bg: "bg-caution/10", border: "border-caution/30" },
-  info: { icon: Info, color: "text-accent-blue", bg: "bg-accent-blue/10", border: "border-accent-blue/30" },
+  success: { icon: CheckCircle, color: "text-safe", bg: "bg-bg-card/95", border: "border-safe/35" },
+  error: { icon: AlertOctagon, color: "text-danger", bg: "bg-bg-card/95", border: "border-danger/35" },
+  warning: { icon: AlertTriangle, color: "text-warning", bg: "bg-bg-card/95", border: "border-warning/35" },
+  info: { icon: Info, color: "text-accent-primary", bg: "bg-bg-card/95", border: "border-accent-primary/35" },
 };
 
-// Simple toast event system
 type ToastListener = (toast: Toast) => void;
 const listeners: Set<ToastListener> = new Set();
 
 export function showToast(type: ToastType, message: string) {
-  const toast: Toast = { id: Date.now().toString(), type, message };
+  const toast: Toast = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, type, message };
   listeners.forEach((fn) => fn(toast));
 }
 
@@ -36,10 +35,12 @@ export function ToastContainer() {
       setToasts((prev) => [...prev, toast]);
       setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== toast.id));
-      }, 4000);
+      }, 4500);
     };
     listeners.add(handler);
-    return () => { listeners.delete(handler); };
+    return () => {
+      listeners.delete(handler);
+    };
   }, []);
 
   const removeToast = (id: string) => {
@@ -47,7 +48,7 @@ export function ToastContainer() {
   };
 
   return (
-    <div className="fixed top-4 right-4 z-[100] flex flex-col gap-3 max-w-sm">
+    <div aria-live="polite" className="fixed right-4 top-20 z-[100] flex max-w-sm flex-col gap-2.5">
       <AnimatePresence>
         {toasts.map((toast) => {
           const config = toastConfig[toast.type];
@@ -55,19 +56,22 @@ export function ToastContainer() {
           return (
             <motion.div
               key={toast.id}
-              initial={{ opacity: 0, x: 60, scale: 0.95 }}
+              role="status"
+              initial={{ opacity: 0, x: 40, scale: 0.96 }}
               animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, x: 60, scale: 0.95 }}
-              transition={{ duration: 0.3 }}
-              className={`flex items-center gap-3 px-4 py-3 rounded-xl border ${config.bg} ${config.border} backdrop-blur-md shadow-lg`}
+              exit={{ opacity: 0, x: 40, scale: 0.96 }}
+              transition={{ duration: 0.2 }}
+              className={`flex items-center gap-3 rounded-xl border px-4 py-3 shadow-xl backdrop-blur-md ${config.bg} ${config.border}`}
             >
-              <Icon size={18} className={config.color} />
-              <p className="text-sm text-text-primary flex-1">{toast.message}</p>
+              <Icon size={17} className={`shrink-0 ${config.color}`} aria-hidden="true" />
+              <p className="flex-1 text-sm text-text-primary">{toast.message}</p>
               <button
+                type="button"
+                aria-label="Dismiss notification"
                 onClick={() => removeToast(toast.id)}
-                className="text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+                className="rounded p-1 text-text-muted transition-colors hover:text-text-primary"
               >
-                <X size={14} />
+                <X size={14} aria-hidden="true" />
               </button>
             </motion.div>
           );
