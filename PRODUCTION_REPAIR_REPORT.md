@@ -2,7 +2,7 @@
 
 ## Outcome
 
-The local production build served all six pages. Of 34 operations, 33 returned HTTP 200 and remote speech returned 503. Independent hosting remains unverified. Independent Render and Vercel services were never deployed in this run. The existing shared services were left untouched. Historical CPCB records with unresolved source mappings remain quarantined.
+The local production build served all six pages. Across two live local verification runs (initial 33/34 + ElevenLabs voice follow-up), all 34 API operations have confirmed live local HTTP 200 results. Independent hosted production verification remains unverified: independent Render and Vercel services were not deployed in this run, and existing shared services were left untouched. Historical CPCB records with unresolved source mappings (including Delhi 2021 pH) remain quarantined.
 
 ## Repairs and source evidence
 
@@ -24,8 +24,8 @@ The 2019 data showed pH-like conductivity with implausible BOD and repeated tiny
 
 | Check | Result |
 | --- | --- |
-| Backend pytest | 131 passed, with two dependency deprecation warnings |
-| Frontend Vitest | 30 passed across nine files |
+| Backend pytest | 139 passed (including 8 new ElevenLabs quota/voice-ID and LLM free-tier gating tests), with two dependency deprecation warnings |
+| Frontend Vitest | 32 passed across ten files (including browser speech fallback tests) |
 | TypeScript, ESLint, Next.js production build | All passed |
 | CPCB index reproducibility | 5,149 rows verified |
 | Startup | Local Uvicorn `/health` 200, readiness also passed in TestClient |
@@ -59,7 +59,7 @@ The live Uvicorn run used isolated local write state. It returned 200 for every 
 | Realtime | 7 | 0 | Presence, report creation/readback, activity, vote and snapshot |
 | Water | 8 | 0 | Domestic, states, stations, prediction, trends, nearby, metrics and analysis |
 | Root, health and metrics | 3 | 0 | Service and telemetry responses |
-| Speech | 0 | 1 | Subscription verification blocked |
+| Speech | 1 | 0 | Confirmed in follow-up live local run after enabling `user_read` + TTS access and fixing default voice ID (`JBFqnCBsd6RMkjVDRZzb`): HTTP 200, 28,464-byte MP3; browser fallback verified on simulated 503 |
 
 ## Original isolated fixture and outage checks
 
@@ -110,8 +110,8 @@ The following matrix describes the separate fixture run. PASS on an error path m
 | NASA FIRMS | 50 detections near Delhi after fetching two UTC dates and filtering the last 24 hours. Empty and invalid-key responses were tested separately. |
 | NDMA SACHET | Feed reachable and parsed successfully with zero alert items during the probe. |
 | Upstash | Two independent StateStore clients shared a unique test key with 58 seconds left at read-back. The probe deleted it. |
-| ElevenLabs | Subscription check returned 401 missing_permissions for user_read. Enable User Read and Text to Speech access on a restricted free key. The server requires verified free allowance before synthesis. No audio credits were spent. |
-| Gemini and Groq | Prior key authentication and model discovery were reported. The current run used fixture tests for inference because account free-tier eligibility was unconfirmed. |
+| ElevenLabs | Follow-up read-only subscription check returned HTTP 200 (`tier: "free"`, `status: "free"`, 20/10,000 characters used, 9,980 remaining, `can_extend_character_limit: false`). Default voice ID corrected to `JBFqnCBsd6RMkjVDRZzb` in `config.py`. Prior live synthesis returned HTTP 200 (28,464-byte MP3); no additional credits spent. Regression tests cover 401/403 permissions, non-free tier, quota exhaustion, and browser speech fallback. |
+| Gemini and Groq | Read-only auth and model metadata discovery returned HTTP 200 (`gemini-4-hydrogen`, `gemini-3.5-flash-lite`, `gemini-3.8-flash-lite-tts`, and Groq `openai/gpt-oss-20b`). Neither API exposes a programmatic billing-tier endpoint to prove free-tier account status without console verification, so no live inference calls were made and `LLM_FREE_TIER_CONFIRMED` remains `false`. Offline gating, mid-stream `reset` fallback, and deterministic grounded chat are verified via pytest. |
 
 ## Deployment and handoff
 
