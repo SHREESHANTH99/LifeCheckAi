@@ -5,6 +5,7 @@ from difflib import SequenceMatcher, get_close_matches
 from functools import lru_cache
 from pathlib import Path
 from statistics import mean
+from threading import Lock
 from typing import Any
 
 import pandas as pd
@@ -197,12 +198,52 @@ def get_dataset_years() -> list[int]:
     return sorted(int(year) for year in frame["Year"].dropna().astype(int).unique().tolist())
 
 
-@lru_cache(maxsize=1)
+_index_lock = Lock()
+
+
 def get_water_dataframe() -> pd.DataFrame:
+    with _index_lock:
+        return _cached_water_dataframe()
+
+
+@lru_cache(maxsize=1)
+def _cached_water_dataframe() -> pd.DataFrame:
     if CPCB_INDEX_PATH.is_file():
-        return pd.read_parquet(CPCB_INDEX_PATH, columns=RECORD_COLUMNS)
+        from pyarrow.parquet import ParquetFile
+
+        with ParquetFile(CPCB_INDEX_PATH) as source:
+            return source.read(columns=RECORD_COLUMNS, use_threads=False).to_pandas(use_threads=False)
     records, _ = rebuild_cpcb_records()
     return records
+
+
+def quarantine_shifted_columns(frame: pd.DataFrame) -> dict[str, int]:
+    year = frame["Year"]
+    tds = frame["TDS_Mean"]
+    conductivity = frame["Conductivity_Mean"]
+    shifted_2019 = year.eq(2019) & conductivity.between(4, 11) & (
+        frame["BOD_Mean"].gt(14) | tds.le(10)
+    )
+    shifted_2020 = year.eq(2020) & frame["Fluoride_Mean"].gt(14) & (tds.isna() | tds.le(100))
+    shifted_recent = (
+        year.isin([2021, 2024]) & frame["Temp_Mean"].between(4, 11)
+        & frame["pH_Mean"].isna() & frame["Total_Coliform_Mean"].gt(10)
+        & (tds.le(10) | conductivity.le(5))
+    )
+    counts = {}
+    for reason, mask, fields in (
+        ("ph_in_conductivity_suspected", shifted_2019, set(VALIDATED_COLUMNS) - {"temperature"}),
+        ("tds_in_fluoride_suspected", shifted_2020, {"tds", "fluoride", "arsenic"}),
+        ("ph_in_temperature_suspected", shifted_recent, set(VALIDATED_COLUMNS)),
+        ("low_tds_inconsistent_with_ec", year.isin([2021, 2024]) & tds.le(10)
+         & (conductivity.gt(100) | (conductivity.isna() & frame["Total_Coliform_Mean"].gt(100))),
+         {"tds", "fluoride", "arsenic"}),
+    ):
+        if mask.any():
+            columns = [column for field in fields for column in VALIDATED_COLUMNS[field]]
+            frame.loc[mask.fillna(False), columns] = np.nan
+            counts[reason] = int(mask.sum())
+    return counts
 
 
 def rebuild_cpcb_records() -> tuple[pd.DataFrame, dict]:
@@ -232,6 +273,7 @@ def rebuild_cpcb_records() -> tuple[pd.DataFrame, dict]:
             }
             frame[list(columns)] = readings
 
+        yearly["suspected_shift_rows"] = quarantine_shifted_columns(frame)
         frame["State"] = frame.get("State", "").fillna("").astype(str).str.strip()
         
         # Vectorized list comprehension is 100x faster than frame.apply(axis=1)
@@ -346,7 +388,9 @@ def _station_catalog_by_state() -> dict[str, list[dict]]:
     catalog: dict[str, list[dict]] = {}
     
     # 1. Fast vectorized extraction of the best Monitoring_Location name per station_key
-    loc_stats = frame.dropna(subset=["Year", "Monitoring_Location"]).copy()
+    loc_stats = frame[["Year", "State", "station_key", "Monitoring_Location"]].dropna(
+        subset=["Year", "Monitoring_Location"]
+    ).copy()
     loc_stats["Monitoring_Location"] = loc_stats["Monitoring_Location"].astype(str).str.strip()
     loc_stats = loc_stats.groupby(["State", "station_key", "Monitoring_Location"]).agg(
         latest_year=("Year", "max"),
@@ -545,7 +589,10 @@ def select_records(state: str, station_id: str | None = None, location: str | No
 
 @lru_cache(maxsize=1)
 def _load_station_coordinates(modified_ns: int) -> pd.DataFrame:
-    return pd.read_parquet(STATIONS_PATH)
+    from pyarrow.parquet import ParquetFile
+
+    with ParquetFile(STATIONS_PATH) as source:
+        return source.read(use_threads=False).to_pandas(use_threads=False)
 
 
 def select_records_by_coordinates(lat: float, lon: float) -> dict | None:

@@ -88,7 +88,9 @@ def warm_postcodes() -> tuple[dict, list[str]]:
     from pyarrow.parquet import ParquetFile
 
     with ParquetFile(PIN_INDEX) as source:
-        by_pin = {row["pin"]: row for row in source.read().to_pylist()}
+        by_pin = {}
+        for batch in source.iter_batches(batch_size=512, use_threads=False):
+            by_pin.update((row["pin"], row) for row in batch.to_pylist())
     return by_pin, sorted(by_pin)
 
 
@@ -120,7 +122,8 @@ def warm_gazetteer() -> tuple[dict[str, list[dict]], list[str]]:
     with ParquetFile(INDEX) as source:
         fields = ["state", "district", "station", "lat", "lon"]
         fields.extend(name for name in ("block", "village") if name in source.schema_arrow.names)
-        for row in source.read(columns=fields).to_pylist():
+        batches = source.iter_batches(batch_size=512, columns=fields, use_threads=False)
+        for row in (item for batch in batches for item in batch.to_pylist()):
             state, district = row["state"], row["district"]
             lat, lon = row["lat"], row["lon"]
             if not state or lat is None or lon is None or not coordinates_in_scope(lat, lon):

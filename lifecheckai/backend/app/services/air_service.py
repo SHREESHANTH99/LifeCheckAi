@@ -59,7 +59,7 @@ async def get_map_air_quality(points: list[tuple[float, float]]) -> list[dict | 
             return cached[point]
         if OPENAQ_API_KEY:
             try:
-                observed = await asyncio.wait_for(asyncio.to_thread(get_openaq_air, *point), timeout=2.0)
+                observed = await asyncio.wait_for(asyncio.to_thread(get_openaq_air, *point), timeout=3.2)
             except TimeoutError:
                 observed = None
             if observed is not None:

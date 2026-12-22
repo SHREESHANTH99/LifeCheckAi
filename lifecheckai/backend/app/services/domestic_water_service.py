@@ -62,7 +62,7 @@ def read_index(path: Path, fields: list[str], required: set[str]) -> pd.DataFram
         available = set(source.schema_arrow.names)
         if missing := required - available:
             raise ValueError(f"{path.name} lacks {sorted(missing)}")
-        frame = source.read(columns=[name for name in fields if name in available]).to_pandas()
+        frame = source.read(columns=[name for name in fields if name in available], use_threads=False).to_pandas(use_threads=False)
     for field in fields:
         if field not in available:
             frame[field] = np.nan

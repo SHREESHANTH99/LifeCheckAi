@@ -58,7 +58,8 @@
       }
     },
     "rows": 205,
-    "source": "water_quality_clean_2016.csv"
+    "source": "water_quality_clean_2016.csv",
+    "suspected_shift_rows": {}
   },
   "2017": {
     "parameters": {
@@ -119,7 +120,8 @@
       }
     },
     "rows": 702,
-    "source": "water_quality_clean_2017.csv"
+    "source": "water_quality_clean_2017.csv",
+    "suspected_shift_rows": {}
   },
   "2018": {
     "documented_correction": {
@@ -184,7 +186,8 @@
       }
     },
     "rows": 736,
-    "source": "water_quality_clean_2018.csv"
+    "source": "water_quality_clean_2018.csv",
+    "suspected_shift_rows": {}
   },
   "2019": {
     "parameters": {
@@ -245,7 +248,10 @@
       }
     },
     "rows": 664,
-    "source": "water_quality_clean_2019.csv"
+    "source": "water_quality_clean_2019.csv",
+    "suspected_shift_rows": {
+      "ph_in_conductivity_suspected": 425
+    }
   },
   "2020": {
     "parameters": {
@@ -306,7 +312,10 @@
       }
     },
     "rows": 172,
-    "source": "water_quality_clean_2020.csv"
+    "source": "water_quality_clean_2020.csv",
+    "suspected_shift_rows": {
+      "tds_in_fluoride_suspected": 150
+    }
   },
   "2021": {
     "parameters": {
@@ -367,7 +376,11 @@
       }
     },
     "rows": 956,
-    "source": "water_quality_clean_2021.csv"
+    "source": "water_quality_clean_2021.csv",
+    "suspected_shift_rows": {
+      "low_tds_inconsistent_with_ec": 19,
+      "ph_in_temperature_suspected": 63
+    }
   },
   "2022": {
     "parameters": {
@@ -428,7 +441,8 @@
       }
     },
     "rows": 784,
-    "source": "water_quality_clean_2022.csv"
+    "source": "water_quality_clean_2022.csv",
+    "suspected_shift_rows": {}
   },
   "2024": {
     "parameters": {
@@ -489,6 +503,10 @@
       }
     },
     "rows": 930,
-    "source": "water_quality_clean_2024.csv"
+    "source": "water_quality_clean_2024.csv",
+    "suspected_shift_rows": {
+      "low_tds_inconsistent_with_ec": 97,
+      "ph_in_temperature_suspected": 17
+    }
   }
 }

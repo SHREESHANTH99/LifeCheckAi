@@ -29,7 +29,7 @@ from lifecheckai.backend.app.utils.rules import evaluate_bis_is10500
 
 logger = logging.getLogger(__name__)
 
-MODEL_VERSION = "water-chemical-lightgbm-v5"
+MODEL_VERSION = "water-chemical-lightgbm-v6"
 MODEL_DIR = Path(__file__).resolve().parents[2] / "models"
 MODEL_PATH = MODEL_DIR / "water_quality_model.joblib"
 _model_lock = Lock()

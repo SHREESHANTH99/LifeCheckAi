@@ -251,14 +251,16 @@ def _stream_chat_response(payload: ChatStreamRequest) -> StreamingResponse:
             critical = check_critical(normalized)
             provider = "safety_guard"
             text = ""
+            direct = _direct_reading(query, normalized)
             if critical:
                 text = critical["message"] + "\n\n" + _profile_action(
                     critical["recommendation"], {"type": profile},
                 )
+                if direct:
+                    text = direct[1] + "\n\n" + text
                 yield _event_stream("chunk", {"type": "chunk", "text": text})
             else:
                 profile_dict = {"type": profile} if profile else None
-                direct = _direct_reading(query, normalized)
                 if not direct:
                     await _add_grounding(normalized, safety_snapshot, intent)
                 prompt = build_prompt(normalized, query, intent, profile_dict)

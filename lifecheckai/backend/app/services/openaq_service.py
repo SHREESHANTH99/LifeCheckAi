@@ -52,11 +52,11 @@ def get_openaq_air(lat: float, lon: float) -> dict | None:
         return None
 
     now = datetime.now(timezone.utc)
-    deadline = monotonic() + 3
+    deadline = monotonic() + 5
     try:
         with httpx.Client(headers={"X-API-Key": OPENAQ_API_KEY}, timeout=3.0) as client:
             stations = _results(
-                client, LOCATIONS_URL, params={"coordinates": f"{lat},{lon}", "radius": 25000, "limit": 20}
+                client, LOCATIONS_URL, params={"coordinates": f"{lat},{lon}", "radius": 25000, "limit": 100}
             )
             nearby = sorted(
                 ((_station_distance(station, lat, lon), station) for station in stations),

@@ -1,5 +1,5 @@
 import csv
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from io import StringIO
 from math import isfinite
@@ -62,7 +62,7 @@ def _load_fires(_cache_interval: int) -> list[dict]:
     global _last_attempt
     _last_attempt = datetime.now(timezone.utc).isoformat()
     key = quote(NASA_FIRMS_MAP_KEY or "", safe="")
-    response = httpx.get(f"{AREA_URL}/{key}/VIIRS_NOAA20_NRT/68,6,98,38/1", timeout=5.0)
+    response = httpx.get(f"{AREA_URL}/{key}/VIIRS_NOAA20_NRT/68,6,98,38/2", timeout=8.0)
     response.raise_for_status()
     if not response.text.lstrip("\ufeff").startswith("latitude,longitude,"):
         message = response.text[:300].lower()
@@ -115,4 +115,12 @@ def get_fire_feed(lat: float, lon: float, radius_km: float = 300) -> tuple[list[
         if _status != "available":
             _retry_at = monotonic() + 30
             return [], False
-    return filter_fires(detections, lat, lon, radius_km), True
+    now_utc = datetime.now(timezone.utc)
+    cutoff = now_utc - timedelta(hours=24)
+    nearby = filter_fires(detections, lat, lon, radius_km)
+    return [
+        fire for fire in nearby
+        if cutoff <= datetime.strptime(
+            fire["acq_date"] + fire["acq_time"], "%Y-%m-%d%H%M"
+        ).replace(tzinfo=timezone.utc) <= now_utc
+    ], True
