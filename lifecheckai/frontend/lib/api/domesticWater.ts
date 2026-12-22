@@ -173,6 +173,23 @@ export const domesticWaterSchema = z.strictObject({
     source: z.string(),
     scope_note: z.string(),
   }).nullable().optional(),
+  mineral_history: z.strictObject({
+    scope_label: z.string(),
+    match_level: z.enum(["district", "state"]),
+    aggregation: z.literal("median"),
+    years: z.array(z.int()),
+    points: z.array(z.strictObject({
+      year: z.int(),
+      sample_count: z.int().min(0),
+      tds: numberOrNull,
+      hardness: numberOrNull,
+      chloride: numberOrNull,
+      sulphate: numberOrNull,
+      alkalinity: numberOrNull,
+      iron: numberOrNull,
+      ph: numberOrNull,
+    })),
+  }).nullable().optional(),
   drinking_standard: z.literal("BIS IS 10500:2012 (Amendments 1–4, reaffirmed 2023)"),
   notes: z.array(z.string()),
 });

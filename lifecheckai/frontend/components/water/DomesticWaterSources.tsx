@@ -1,5 +1,6 @@
 import type { DomesticWater } from "@/lib/api/domesticWater";
 import { displayDate, readingNumber } from "./domesticWaterDisplay";
+import { ExtractionStageGauge } from "@/components/ui/TrendCharts";
 
 const confidenceStyles = {
   high: "border-safe/35 bg-safe/10 text-safe",
@@ -122,6 +123,7 @@ export function DomesticWaterProvenance({ report }: { report: DomesticWater }) {
                     : ""}
                 </span>
               </p>
+              <ExtractionStageGauge pct={ingres.stage_of_extraction_pct} />
             </div>
           )}
         </div>

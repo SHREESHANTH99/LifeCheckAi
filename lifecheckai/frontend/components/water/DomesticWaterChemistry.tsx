@@ -1,5 +1,11 @@
 import type { DomesticParameter, DomesticWater } from "@/lib/api/domesticWater";
 import { formatFeatureLabel, parameterLabels, readingNumber, showReading } from "./domesticWaterDisplay";
+import {
+  MineralTrendForecastChart,
+  WaterRangeChart,
+  type MineralTrendSeries,
+  type WaterRangeItem,
+} from "@/components/ui/TrendCharts";
 
 const limits: Record<DomesticParameter, string> = {
   ph: "6.5–8.5",
@@ -37,6 +43,96 @@ const uncertaintyNames = {
   empirical_residual: "Empirical",
 };
 
+const rangeSpecs: Array<{
+  key: DomesticParameter;
+  acceptableMax: number;
+  permissibleMax: number;
+  acceptableMin?: number;
+}> = [
+  { key: "tds", acceptableMax: 500, permissibleMax: 2000 },
+  { key: "hardness", acceptableMax: 200, permissibleMax: 600 },
+  { key: "chloride", acceptableMax: 250, permissibleMax: 1000 },
+  { key: "sulphate", acceptableMax: 200, permissibleMax: 400 },
+  { key: "iron", acceptableMax: 1, permissibleMax: 1 },
+  { key: "ph", acceptableMin: 6.5, acceptableMax: 8.5, permissibleMax: 8.5 },
+];
+
+const mineralTrendSpecs: Array<{
+  key: "tds" | "hardness" | "chloride" | "sulphate" | "alkalinity" | "iron" | "ph";
+  label: string;
+  unit: string;
+  acceptableMax: number;
+  permissibleMax: number;
+  acceptableMin?: number;
+}> = [
+  { key: "tds", label: "TDS", unit: "mg/L", acceptableMax: 500, permissibleMax: 2000 },
+  { key: "hardness", label: "Hardness", unit: "mg/L as CaCO3", acceptableMax: 200, permissibleMax: 600 },
+  { key: "chloride", label: "Chloride", unit: "mg/L", acceptableMax: 250, permissibleMax: 1000 },
+  { key: "sulphate", label: "Sulphate", unit: "mg/L", acceptableMax: 200, permissibleMax: 400 },
+  { key: "alkalinity", label: "Alkalinity", unit: "mg/L as CaCO3", acceptableMax: 200, permissibleMax: 600 },
+  { key: "iron", label: "Iron", unit: "mg/L", acceptableMax: 1, permissibleMax: 1 },
+  { key: "ph", label: "pH", unit: "pH", acceptableMin: 6.5, acceptableMax: 8.5, permissibleMax: 8.5 },
+];
+
+export function DomesticWaterVisualSummary({ report }: { report: DomesticWater }) {
+  const rangeItems: WaterRangeItem[] = rangeSpecs.map((spec) => {
+    const measured = report.readings[spec.key];
+    const forecast = report.forecasts[spec.key];
+    const hasBand = forecast?.forecast_method === "lightgbm_1yr" && forecast.p10 != null && forecast.p90 != null;
+    return {
+      key: spec.key,
+      label: parameterLabels[spec.key],
+      unit: measured?.unit ?? forecast?.unit ?? "",
+      measured: measured?.value ?? null,
+      forecast: forecast?.value ?? null,
+      p10: hasBand ? forecast!.p10! : null,
+      p90: hasBand ? forecast!.p90! : null,
+      acceptableMax: spec.acceptableMax,
+      permissibleMax: spec.permissibleMax,
+      acceptableMin: spec.acceptableMin,
+      uncertaintyLabel: hasBand && forecast?.uncertainty_method ? uncertaintyNames[forecast.uncertainty_method] : null,
+    };
+  });
+
+  const history = report.mineral_history;
+  const trendSeries: MineralTrendSeries[] = history
+    ? mineralTrendSpecs.map((spec) => {
+        const forecast = report.forecasts[spec.key];
+        const hasBand = forecast?.forecast_method === "lightgbm_1yr" && forecast.p10 != null && forecast.p90 != null;
+        return {
+          ...spec,
+          points: history.points.map((pt) => ({
+            year: pt.year,
+            value: pt[spec.key],
+            sampleCount: pt.sample_count,
+          })),
+          forecast: forecast?.value != null
+            ? {
+                year: forecast.forecast_year,
+                value: forecast.value,
+                p10: hasBand ? forecast.p10! : null,
+                p90: hasBand ? forecast.p90! : null,
+                uncertaintyLabel: hasBand && forecast.uncertainty_method ? uncertaintyNames[forecast.uncertainty_method] : null,
+              }
+            : undefined,
+        };
+      })
+    : [];
+
+  return (
+    <div className="space-y-6">
+      {history && trendSeries.length > 0 && (
+        <MineralTrendForecastChart
+          scopeLabel={history.scope_label}
+          matchLevel={history.match_level}
+          series={trendSeries}
+        />
+      )}
+      <WaterRangeChart items={rangeItems} />
+    </div>
+  );
+}
+
 export function DomesticWaterChemistry({ report }: { report: DomesticWater }) {
   const rows = (Object.keys(parameterLabels) as DomesticParameter[]).filter(parameter =>
     report.readings[parameter] !== undefined || report.forecasts[parameter] !== undefined,
@@ -46,7 +142,7 @@ export function DomesticWaterChemistry({ report }: { report: DomesticWater }) {
   }));
   const hasDrivers = driverGroups.some(group => group.drivers.length > 0);
   return (
-    <section aria-labelledby="borewell-chemistry" className="min-w-0 space-y-3">
+    <section aria-labelledby="borewell-chemistry" className="min-w-0 space-y-4">
       <h2 id="borewell-chemistry" className="text-xl font-semibold">Chemistry and forecasts</h2>
       <p className="max-w-prose text-sm leading-relaxed text-text-secondary">
         Measured values summarize historical regional readings. The BIS column gives acceptable limits first.

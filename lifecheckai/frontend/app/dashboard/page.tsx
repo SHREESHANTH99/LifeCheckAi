@@ -301,20 +301,48 @@ function DashboardPageContent() {
         <SafetyTimeline currentData={data} />
 
         {Object.keys(data.air_quality.pollutants).length > 0 && (
-          <details className="rounded-card border border-border-default bg-bg-card p-5 shadow-card">
+          <details className="rounded-card border border-border-default bg-bg-card p-5 shadow-card" open>
             <summary className="cursor-pointer text-sm font-semibold text-text-primary">
-              Pollutant breakdown ({Object.keys(data.air_quality.pollutants).length} parameters)
+              Pollutant breakdown ({Object.keys(data.air_quality.pollutants).length} parameters vs. CPCB 24h/8h reference)
             </summary>
-            <dl className="mt-4 grid grid-cols-2 gap-3 text-sm tabular-nums sm:grid-cols-4">
-              {Object.entries(data.air_quality.pollutants).map(([name, reading]) => (
-                <div key={name} className="rounded-lg border border-border-default bg-bg-secondary/50 p-3">
-                  <dt className="text-xs font-medium uppercase tracking-wider text-text-secondary">{name}</dt>
-                  <dd className="mt-1 font-mono text-base font-semibold text-text-primary">
-                    {reading.value.toLocaleString("en-IN", { maximumFractionDigits: 1 })}{" "}
-                    <span className="text-xs font-normal text-text-muted">{reading.units}</span>
-                  </dd>
-                </div>
-              ))}
+            <dl className="mt-4 grid grid-cols-1 gap-3 text-sm tabular-nums sm:grid-cols-2 lg:grid-cols-4">
+              {Object.entries(data.air_quality.pollutants).map(([name, reading]) => {
+                const key = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+                const limit =
+                  key === "pm25" ? 60
+                  : key === "pm10" ? 100
+                  : key === "no2" || key === "nitrogendioxide" ? 80
+                  : key === "so2" || key === "sulphurdioxide" ? 80
+                  : key === "o3" || key === "ozone" ? 100
+                  : key === "co" || key === "carbonmonoxide" ? 2000
+                  : null;
+                const ratio = limit && reading.value != null ? reading.value / limit : null;
+                const barWidth = ratio == null ? 0 : Math.min(100, Math.max(4, Math.round(ratio * 50)));
+                const barTone =
+                  ratio == null ? "bg-accent-primary"
+                  : ratio <= 1 ? "bg-safe"
+                  : ratio <= 2 ? "bg-warning"
+                  : "bg-danger";
+                return (
+                  <div key={name} className="rounded-lg border border-border-default bg-bg-secondary/50 p-3">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <dt className="text-xs font-medium uppercase tracking-wider text-text-secondary">{name}</dt>
+                      {limit != null && (
+                        <span className="font-mono text-[10px] text-text-muted">Ref ≤{limit}</span>
+                      )}
+                    </div>
+                    <dd className="mt-1 font-mono text-base font-semibold text-text-primary">
+                      {reading.value.toLocaleString("en-IN", { maximumFractionDigits: 1 })}{" "}
+                      <span className="text-xs font-normal text-text-muted">{reading.units}</span>
+                    </dd>
+                    {limit != null && (
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-bg-primary" aria-hidden="true">
+                        <div className={`h-full rounded-full ${barTone}`} style={{ width: `${barWidth}%` }} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </dl>
           </details>
         )}

@@ -16,9 +16,9 @@ if TYPE_CHECKING:
 
 from ..models.domestic_water import (
     CgwbHotspotSummary, DomesticWaterImpactResponse, ExceedanceProbability, ForecastMethod,
-    HydrogeologyContext, IngresExtractionContext, JjmRuralSupplyContext, Parameter,
-    ParameterForecast, ParameterReading, RegionalScreeningRisk, ShapDriver, StationProvenance,
-    SurfaceRiverContext,
+    HydrogeologyContext, IngresExtractionContext, JjmRuralSupplyContext, MineralHistoryContext,
+    MineralHistoryPoint, Parameter, ParameterForecast, ParameterReading, RegionalScreeningRisk,
+    ShapDriver, StationProvenance, SurfaceRiverContext,
 )
 from ..utils.domestic_water_rules import UNIT, URANIUM_NOTE, assess_use_cases, recommended_treatment
 from ..utils.ttl_cache import TTLCache
@@ -244,6 +244,37 @@ class DomesticWaterStore:
         if ctx_audit_path.is_file():
             ctx_audit = json.loads(ctx_audit_path.read_text(encoding="utf-8"))
             self.up_microbial = (ctx_audit.get("jjm_wqmis") or {}).get("up_microbial_summary") or {}
+
+        self.mineral_trends_by_district: dict[tuple[str, str], list[dict]] = {}
+        self.mineral_trends_by_state: dict[str, list[dict]] = {}
+        mineral_trends_path = DATA / "borewell_mineral_trends.parquet"
+        if mineral_trends_path.is_file():
+            from pyarrow.parquet import ParquetFile
+
+            with ParquetFile(mineral_trends_path) as pf:
+                mt = pf.read(use_threads=False).to_pandas(use_threads=False)
+            for rec in mt.to_dict(orient="records"):
+                entry = {
+                    "year": int(rec["year"]),
+                    "sample_count": int(rec["sample_count"]),
+                    "tds": number(rec["tds"]),
+                    "hardness": number(rec["hardness"]),
+                    "chloride": number(rec["chloride"]),
+                    "sulphate": number(rec["sulphate"]),
+                    "alkalinity": number(rec["alkalinity"]),
+                    "iron": number(rec["iron"]),
+                    "ph": number(rec["ph"]),
+                }
+                if rec["scope"] == "district":
+                    self.mineral_trends_by_district.setdefault(
+                        (str(rec["state_key"]), str(rec["district_key"])), []
+                    ).append(entry)
+                else:
+                    self.mineral_trends_by_state.setdefault(str(rec["state_key"]), []).append(entry)
+            for rows in self.mineral_trends_by_district.values():
+                rows.sort(key=lambda item: item["year"])
+            for rows in self.mineral_trends_by_state.values():
+                rows.sort(key=lambda item: item["year"])
 
         self.v4: dict | None = None
         v4_model_path = MODELS / "domestic_water_v4_suite.joblib"
@@ -577,6 +608,42 @@ class DomesticWaterStore:
             estimate = float(booster.predict(row, num_threads=1)[0])
         return estimate, drivers
 
+    def mineral_history_context(
+        self, row: pd.Series, station: StationProvenance,
+    ) -> MineralHistoryContext | None:
+        skey = datum(row.get("state_key")) or ""
+        dkey = datum(row.get("district_key")) or ""
+        dist_rows = self.mineral_trends_by_district.get((skey, dkey)) or []
+        state_rows = self.mineral_trends_by_state.get(skey) or []
+        dist_latest = dist_rows[-1]["year"] if dist_rows else 0
+        state_latest = state_rows[-1]["year"] if state_rows else 0
+        use_district = len(dist_rows) >= 5 and (state_latest - dist_latest) <= 4
+        if use_district:
+            points = [MineralHistoryPoint(**item) for item in dist_rows]
+            return MineralHistoryContext(
+                scope_label=f"{station.district}, {station.state}",
+                match_level="district",
+                years=[pt.year for pt in points],
+                points=points,
+            )
+        if len(state_rows) >= 2:
+            points = [MineralHistoryPoint(**item) for item in state_rows]
+            return MineralHistoryContext(
+                scope_label=station.state,
+                match_level="state",
+                years=[pt.year for pt in points],
+                points=points,
+            )
+        if len(dist_rows) >= 2:
+            points = [MineralHistoryPoint(**item) for item in dist_rows]
+            return MineralHistoryContext(
+                scope_label=f"{station.district}, {station.state}",
+                match_level="district",
+                years=[pt.year for pt in points],
+                points=points,
+            )
+        return None
+
     def impact(self, lat: float, lon: float, city: str | None) -> DomesticWaterImpactResponse:
         point = np.radians([[lat, lon]])
         km, indices = nearest(self.borewell_tree, point, min(len(self.borewells), 5))
@@ -612,6 +679,7 @@ class DomesticWaterStore:
         screening = self.screening_risks(row)
         ingres_ctx = self.ingres_context(row)
         jjm_ctx = self.jjm_context(row)
+        mineral_history = self.mineral_history_context(row, station)
         notes = [
             "Current conditions use historical monitoring samples. Individual parameters can come from different dates.",
             "BIS comparisons apply to tested parameters only. Confirm household chemistry and microbiology with a water test.",
@@ -639,6 +707,7 @@ class DomesticWaterStore:
             regional_screening_risks=screening,
             ingres_extraction_context=ingres_ctx,
             jjm_rural_supply_context=jjm_ctx,
+            mineral_history=mineral_history,
             notes=notes,
         )
 

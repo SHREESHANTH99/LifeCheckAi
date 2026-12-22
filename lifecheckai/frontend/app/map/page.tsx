@@ -111,6 +111,7 @@ function MapContent() {
                   ? "No current reading"
                   : `AQI ${current.aqi}${current.source === "open_meteo" ? " · CAMS" : ""}`;
               const isSelected = data?.city === city;
+              const barPct = current.aqi == null ? 0 : Math.min(100, Math.max(4, Math.round((current.aqi / 500) * 100)));
               return (
                 <li key={city}>
                   <button
@@ -118,17 +119,24 @@ function MapContent() {
                     aria-label={`${city}, ${badge}`}
                     aria-current={isSelected ? "location" : undefined}
                     onClick={() => search(isSelected ? requested ?? city : city)}
-                    className={`flex w-full cursor-pointer flex-wrap items-center justify-between gap-x-3 px-4 py-3 text-left text-sm transition-colors ${
+                    className={`flex w-full cursor-pointer flex-col gap-1.5 px-4 py-3 text-left text-sm transition-colors ${
                       isSelected ? "bg-accent-primary/10 text-text-primary" : "hover:bg-bg-card-hover"
                     }`}
                   >
-                    <span className="flex items-center gap-2.5 font-medium">
-                      <span className={`h-2 w-2 shrink-0 rounded-full ${aqiDot(current.aqi)}`} aria-hidden="true" />
-                      {city}
+                    <span className="flex w-full flex-wrap items-center justify-between gap-x-3">
+                      <span className="flex items-center gap-2.5 font-medium">
+                        <span className={`h-2 w-2 shrink-0 rounded-full ${aqiDot(current.aqi)}`} aria-hidden="true" />
+                        {city}
+                      </span>
+                      <span title={current.provenance ?? undefined} className="font-mono text-xs tabular-nums text-text-secondary">
+                        {badge}
+                      </span>
                     </span>
-                    <span title={current.provenance ?? undefined} className="font-mono text-xs tabular-nums text-text-secondary">
-                      {badge}
-                    </span>
+                    {current.aqi != null && (
+                      <span className="block h-1 w-full overflow-hidden rounded-full bg-bg-secondary" aria-hidden="true">
+                        <span className={`block h-full rounded-full ${aqiDot(current.aqi)}`} style={{ width: `${barPct}%` }} />
+                      </span>
+                    )}
                   </button>
                 </li>
               );

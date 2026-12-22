@@ -43,6 +43,7 @@ function AlertsContent() {
     ? state.safetyData?.water?.state
     : undefined;
   const [localOnly, setLocalOnly] = useState(false);
+  const [levelFilter, setLevelFilter] = useState<string>("all");
 
   const feed = useQuery({
     queryKey: ["alert-feed"],
@@ -52,7 +53,7 @@ function AlertsContent() {
     retry: false,
   });
 
-  const rows = (feed.data?.active ?? [])
+  const scopedRows = (feed.data?.active ?? [])
     .filter(
       (alert) =>
         !localOnly ||
@@ -60,6 +61,14 @@ function AlertsContent() {
         [city, region].some((label) => label && alert.city?.toLowerCase().includes(label.toLowerCase())),
     )
     .sort((a, b) => (b.timestamp ?? "").localeCompare(a.timestamp ?? ""));
+
+  const levelCounts = scopedRows.reduce<Record<string, number>>((acc, item) => {
+    const key = severity[item.level] ? item.level : "info";
+    acc[key] = (acc[key] ?? 0) + 1;
+    return acc;
+  }, {});
+
+  const rows = levelFilter === "all" ? scopedRows : scopedRows.filter((item) => item.level === levelFilter);
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-8 sm:py-9">
@@ -165,6 +174,52 @@ function AlertsContent() {
             </p>
           </div>
         </div>
+      )}
+
+      {scopedRows.length > 0 && (
+        <section
+          aria-label="Alert severity breakdown"
+          className="space-y-3 rounded-card border border-border-default bg-bg-card p-4 shadow-card"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold uppercase tracking-wider text-text-secondary">
+              Severity distribution ({scopedRows.length} active)
+            </span>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter alerts by severity">
+              {(["all", "critical", "high", "watch", "info"] as const).map((lvl) => {
+                const count = lvl === "all" ? scopedRows.length : levelCounts[lvl] ?? 0;
+                if (lvl !== "all" && count === 0) return null;
+                return (
+                  <button
+                    key={lvl}
+                    type="button"
+                    aria-pressed={levelFilter === lvl}
+                    onClick={() => setLevelFilter(lvl)}
+                    className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize transition-colors ${
+                      levelFilter === lvl
+                        ? "border-accent-primary/60 bg-accent-primary/15 text-accent-primary"
+                        : "border-border-default bg-bg-secondary text-text-secondary hover:text-text-primary"
+                    }`}
+                  >
+                    {lvl} ({count})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="flex h-2 w-full overflow-hidden rounded-full bg-bg-secondary" aria-hidden="true">
+            {([
+              ["critical", "bg-danger"],
+              ["high", "bg-danger/70"],
+              ["watch", "bg-warning"],
+              ["info", "bg-accent-primary/65"],
+            ] as const).map(([lvl, color]) => {
+              const count = levelCounts[lvl] ?? 0;
+              if (!count) return null;
+              return <div key={lvl} className={color} style={{ width: `${(count / scopedRows.length) * 100}%` }} />;
+            })}
+          </div>
+        </section>
       )}
 
       {!!rows.length && (

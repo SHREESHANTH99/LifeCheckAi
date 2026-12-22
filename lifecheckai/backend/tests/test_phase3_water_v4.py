@@ -64,3 +64,6 @@ def test_jjm_rural_supply_context_includes_up_microbial_rates():
     assert report.jjm_rural_supply_context.lab_samples_tested > 0
     assert report.jjm_rural_supply_context.up_ecoli_contamination_rate_pct is not None
     assert report.jjm_rural_supply_context.up_total_coliform_contamination_rate_pct is not None
+    assert report.mineral_history is not None
+    assert len(report.mineral_history.points) >= 5
+    assert report.mineral_history.years == sorted(report.mineral_history.years)

@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/api/client";
 import { getDomesticWater, type DomesticWater, type DomesticWaterQuery } from "@/lib/api/domesticWater";
 import { searchIndianLocations } from "@/lib/api/safety";
 import { SearchBar } from "@/components/ui/SearchBar";
-import { DomesticWaterChemistry } from "./DomesticWaterChemistry";
+import { DomesticWaterChemistry, DomesticWaterVisualSummary } from "./DomesticWaterChemistry";
 import { DomesticWaterProvenance, SurfaceRiverCard } from "./DomesticWaterSources";
 import { formatFeatureLabel, readingNumber } from "./domesticWaterDisplay";
 import { HouseholdImpact } from "./HouseholdImpact";
@@ -191,6 +191,7 @@ export function DomesticWaterExperience({ initialCity }: { initialCity: string }
           )}
 
           <DomesticWaterProvenance report={visible.report} />
+          <DomesticWaterVisualSummary report={visible.report} />
           <HouseholdImpact report={visible.report} />
 
           {Object.keys(visible.report.exceedance_probabilities ?? {}).length > 0 && (

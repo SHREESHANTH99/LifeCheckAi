@@ -106,42 +106,63 @@ export function MonitoredCityGrid({
           Save cities here to compare their air quality and temperature at a glance.
         </p>
       ) : (
-        <div className="flex flex-wrap gap-2.5" role="list" aria-label="Monitored cities">
-          {entries.map((entry) => {
-            const status = getStatusColor(entry.verdict);
-            return (
-              <div
-                key={entry.city}
-                role="listitem"
-                className="inline-flex items-center overflow-hidden rounded-full border border-border-default bg-bg-secondary/70 transition-colors hover:border-border-light"
-              >
-                <button
-                  type="button"
-                  onClick={() => onSearch(entry.city)}
-                  aria-label={`View safety report for ${entry.city}, status ${entry.verdict}, AQI ${
-                    entry.aqi ?? "unavailable"
-                  }, temperature ${entry.temp != null ? Math.round(entry.temp) + " degrees Celsius" : "unavailable"}`}
-                  className="flex cursor-pointer items-center gap-2.5 py-2 pl-3.5 pr-2.5 text-left transition-colors hover:bg-bg-card-hover"
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2.5" role="list" aria-label="Monitored cities">
+            {entries.map((entry) => {
+              const status = getStatusColor(entry.verdict);
+              return (
+                <div
+                  key={entry.city}
+                  role="listitem"
+                  className="inline-flex items-center overflow-hidden rounded-full border border-border-default bg-bg-secondary/70 transition-colors hover:border-border-light"
                 >
-                  <span className={`h-2 w-2 shrink-0 rounded-full ${getDotColor(status)}`} aria-hidden="true" />
-                  <span className="text-sm font-medium text-text-primary">{entry.city}</span>
-                  <span className="font-mono text-xs text-text-secondary">{entry.aqi ?? "—"} AQI</span>
-                  <span className="font-mono text-xs text-text-muted">
-                    {entry.temp != null ? `${Math.round(entry.temp)}°C` : "—"}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Remove ${entry.city} from monitored territories`}
-                  onClick={() => onRemove(entry.city)}
-                  className="flex h-full cursor-pointer items-center border-l border-border-default px-2.5 py-2 text-text-muted transition-colors hover:bg-danger/10 hover:text-danger"
-                  title={`Remove ${entry.city}`}
-                >
-                  <X size={13} aria-hidden="true" />
-                </button>
-              </div>
-            );
-          })}
+                  <button
+                    type="button"
+                    onClick={() => onSearch(entry.city)}
+                    aria-label={`View safety report for ${entry.city}, status ${entry.verdict}, AQI ${
+                      entry.aqi ?? "unavailable"
+                    }, temperature ${entry.temp != null ? Math.round(entry.temp) + " degrees Celsius" : "unavailable"}`}
+                    className="flex cursor-pointer items-center gap-2.5 py-2 pl-3.5 pr-2.5 text-left transition-colors hover:bg-bg-card-hover"
+                  >
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${getDotColor(status)}`} aria-hidden="true" />
+                    <span className="text-sm font-medium text-text-primary">{entry.city}</span>
+                    <span className="font-mono text-xs text-text-secondary">{entry.aqi ?? "—"} AQI</span>
+                    <span className="font-mono text-xs text-text-muted">
+                      {entry.temp != null ? `${Math.round(entry.temp)}°C` : "—"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${entry.city} from monitored territories`}
+                    onClick={() => onRemove(entry.city)}
+                    className="flex h-full cursor-pointer items-center border-l border-border-default px-2.5 py-2 text-text-muted transition-colors hover:bg-danger/10 hover:text-danger"
+                    title={`Remove ${entry.city}`}
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          {entries.filter((e) => e.aqi != null).length >= 2 && (
+            <div className="space-y-2 border-t border-border-default pt-3" aria-label="Saved cities AQI comparison">
+              {entries.map((entry) => {
+                if (entry.aqi == null) return null;
+                const pct = Math.min(100, Math.max(4, Math.round((entry.aqi / 500) * 100)));
+                const bar = entry.aqi <= 100 ? "bg-safe" : entry.aqi <= 200 ? "bg-warning" : "bg-danger";
+                return (
+                  <div key={`bar-${entry.city}`} className="grid grid-cols-[minmax(5.5rem,7rem)_1fr_3.2rem] items-center gap-3 text-xs tabular-nums">
+                    <span className="truncate font-medium text-text-secondary">{entry.city}</span>
+                    <div className="h-2 overflow-hidden rounded-full bg-bg-secondary" aria-hidden="true">
+                      <div className={`h-full rounded-full ${bar}`} style={{ width: `${pct}%` }} />
+                    </div>
+                    <span className="text-right font-mono font-semibold text-text-primary">{entry.aqi}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </motion.section>

@@ -190,6 +190,26 @@ class JjmRuralSupplyContext(ResponseModel):
     scope_note: str = "State-level rural public drinking-water lab summary; does not replace a household microbial test."
 
 
+class MineralHistoryPoint(ResponseModel):
+    year: int
+    sample_count: int = Field(ge=0)
+    tds: float | None = None
+    hardness: float | None = None
+    chloride: float | None = None
+    sulphate: float | None = None
+    alkalinity: float | None = None
+    iron: float | None = None
+    ph: float | None = None
+
+
+class MineralHistoryContext(ResponseModel):
+    scope_label: str
+    match_level: Literal["district", "state"]
+    aggregation: Literal["median"] = "median"
+    years: list[int]
+    points: list[MineralHistoryPoint]
+
+
 class DomesticWaterImpactResponse(ResponseModel):
     latitude: float
     longitude: float
@@ -216,6 +236,7 @@ class DomesticWaterImpactResponse(ResponseModel):
     regional_screening_risks: dict[str, RegionalScreeningRisk] = Field(default_factory=dict)
     ingres_extraction_context: IngresExtractionContext | None = None
     jjm_rural_supply_context: JjmRuralSupplyContext | None = None
+    mineral_history: MineralHistoryContext | None = None
     drinking_standard: Literal["BIS IS 10500:2012 (Amendments 1–4, reaffirmed 2023)"] = (
         "BIS IS 10500:2012 (Amendments 1–4, reaffirmed 2023)"
     )
