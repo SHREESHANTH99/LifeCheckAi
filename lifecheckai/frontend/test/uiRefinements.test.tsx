@@ -1,0 +1,58 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { readingNumber, showReading } from "@/components/water/domesticWaterDisplay";
+import { MonitoredCityGrid } from "@/components/dashboard/MonitoredCityGrid";
+import { VoiceSettingsPanel } from "@/components/voice/VoiceSettingsPanel";
+import { VoiceProvider } from "@/app/context/VoiceContext";
+
+describe("human-centered UI bug fixes and accessibility regressions", () => {
+  it("formats groundwater readings to clean human precision without raw float noise", () => {
+    expect(readingNumber(7.1300001)).toBe("7.13");
+    expect(readingNumber(0.34326324)).toBe("0.343");
+    expect(readingNumber(8.0548926)).toBe("8.05");
+    expect(showReading(3048.9657, "mg/L")).toBe("3,049 mg/L");
+    expect(showReading(0.4, "m/yr")).toBe("0.4 m/yr");
+    expect(showReading(420, "mg/L")).toBe("420 mg/L");
+  });
+
+  it("renders MonitoredCityGrid without nested interactive button elements", () => {
+    const { container } = render(
+      <MonitoredCityGrid
+        entries={[
+          {
+            city: "Delhi",
+            verdict: "UNSAFE",
+            summary: "Elevated risk",
+            aqi: 320,
+            temp: 18,
+            humidity: 60,
+            pollenLevel: "",
+            source: "live",
+            updatedAt: Date.now(),
+          },
+        ]}
+        currentCity="Mumbai"
+        onSearch={vi.fn()}
+        onAdd={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(container.querySelectorAll("button button, button [role='button']")).toHaveLength(0);
+    expect(screen.getByRole("button", { name: /Remove Delhi/ })).toBeVisible();
+  });
+
+  it("exposes accessible switch roles in VoiceSettingsPanel without misleading ElevenLabs requirement copy", async () => {
+    render(
+      <VoiceProvider>
+        <VoiceSettingsPanel embedded />
+      </VoiceProvider>,
+    );
+
+    const toggle = screen.getByRole("button", { name: /Voice settings/i });
+    fireEvent.click(toggle);
+    const switches = await screen.findAllByRole("switch");
+    expect(switches).toHaveLength(2);
+    expect(screen.queryByText(/require ElevenLabs API key/i)).toBeNull();
+  });
+});

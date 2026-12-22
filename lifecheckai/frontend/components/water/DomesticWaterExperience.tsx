@@ -1,6 +1,7 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Droplets, ShieldAlert, Wrench } from "lucide-react";
 import { ApiError } from "@/lib/api/client";
 import { getDomesticWater, type DomesticWater, type DomesticWaterQuery } from "@/lib/api/domesticWater";
 import { searchIndianLocations } from "@/lib/api/safety";
@@ -30,8 +31,10 @@ export function DomesticWaterExperience({ initialCity }: { initialCity: string }
     latest.current = controller;
     const isCurrent = () => latest.current === controller && !controller.signal.aborted;
     void getDomesticWater(search.query, controller.signal).then(
-      report => { if (isCurrent()) setResult({ search, kind: "ready", report }); },
-      error => {
+      (report) => {
+        if (isCurrent()) setResult({ search, kind: "ready", report });
+      },
+      (error) => {
         if (!isCurrent()) return;
         const coverage = error instanceof ApiError && (error.status === 404 || error.status === 422);
         setResult({ search, kind: "error", coverage });
@@ -64,93 +67,178 @@ export function DomesticWaterExperience({ initialCity }: { initialCity: string }
     const request = ++locationRequest.current;
     setLocating(true);
     setLocationError("");
-    navigator.geolocation.getCurrentPosition(({ coords }) => {
-      if (request !== locationRequest.current) return;
-      runSearch({ label: "your location", query: { lat: coords.latitude, lon: coords.longitude } });
-    }, () => {
-      if (request !== locationRequest.current) return;
-      setLocating(false);
-      setLocationError(failure);
-    }, { timeout: 10_000, maximumAge: 60_000 });
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        if (request !== locationRequest.current) return;
+        runSearch({ label: "your location", query: { lat: coords.latitude, lon: coords.longitude } });
+      },
+      () => {
+        if (request !== locationRequest.current) return;
+        setLocating(false);
+        setLocationError(failure);
+      },
+      { timeout: 10_000, maximumAge: 60_000 },
+    );
   }
 
   return (
     <div className="min-w-0 space-y-6">
       <header className="space-y-2">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Pan-India Borewell &amp; Domestic Impact</h1>
-        <p className="max-w-prose text-text-secondary">Check regional groundwater readings and what they may mean for household use.</p>
+        <p className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-accent-primary">
+          <Droplets size={14} aria-hidden="true" />
+          CGWB Groundwater &amp; BIS IS 10500
+        </p>
+        <h1 className="text-3xl font-semibold tracking-tight text-text-primary sm:text-4xl">
+          Pan-India Borewell &amp; Domestic Impact
+        </h1>
+        <p className="max-w-2xl text-sm leading-relaxed text-text-secondary sm:text-base">
+          Review regional borewell chemistry, what it implies for drinking, bathing, laundry, and appliances, and which
+          critical parameters still require a local lab test.
+        </p>
       </header>
+
       <section aria-label="Find borewell conditions" className="space-y-3">
-        <SearchBar onSearch={choose} onUseCurrentLocation={locateMe} isLocating={locating}
-          locationLabel="Use my location" placeholder="Search a place, PIN code or coordinates"
-          fetchSuggestions={searchIndianLocations} quickCities={cities} />
-        {locationError && <p role="status" className="text-sm text-text-secondary">{locationError}</p>}
-        <div className="flex flex-wrap gap-2" aria-label="Quick city searches">
-          {cities.map(quick => (
-            <button key={quick} type="button" onClick={() => choose(quick)}
-              className="min-h-9 rounded-full border border-border-default bg-bg-card px-3 text-sm text-text-secondary hover:border-accent-primary/50 hover:text-accent-primary">
-              {quick}
-            </button>
-          ))}
+        <SearchBar
+          onSearch={choose}
+          onUseCurrentLocation={locateMe}
+          isLocating={locating}
+          locationLabel="Use my location"
+          placeholder="City, PIN code, or coordinates"
+          fetchSuggestions={searchIndianLocations}
+          quickCities={cities}
+        />
+        {locationError && <p role="status" className="text-sm text-warning">{locationError}</p>}
+        <div className="flex flex-wrap items-center gap-2" aria-label="Quick city searches">
+          <span className="mr-1 text-xs font-medium text-text-muted">Sample locations:</span>
+          {cities.map((quick) => {
+            const active = search.label.toLowerCase() === quick.toLowerCase();
+            return (
+              <button
+                key={quick}
+                type="button"
+                onClick={() => choose(quick)}
+                className={`min-h-8 cursor-pointer rounded-full border px-3.5 text-xs font-medium transition-colors ${
+                  active
+                    ? "border-accent-primary/60 bg-accent-primary/12 text-accent-primary"
+                    : "border-border-default bg-bg-card text-text-secondary hover:border-border-light hover:text-text-primary"
+                }`}
+              >
+                {quick}
+              </button>
+            );
+          })}
         </div>
       </section>
 
-      {!visible && <p role="status" className="rounded-lg border border-border-default p-4 text-sm text-text-secondary">Loading borewell coverage for {search.label}…</p>}
+      {!visible && (
+        <div role="status" className="space-y-4 rounded-card border border-border-default bg-bg-card p-6">
+          <p className="text-sm text-text-secondary">Loading borewell coverage for {search.label}…</p>
+          <div className="grid gap-3 sm:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="h-14 animate-pulse rounded-lg bg-bg-secondary" />
+            ))}
+          </div>
+        </div>
+      )}
+
       {visible?.kind === "error" && (
-        <div role="alert" className="space-y-3 rounded-lg border border-warning/30 p-4 text-sm">
-          <p className="text-warning">
+        <div role="alert" className="space-y-3 rounded-card border border-warning/35 bg-bg-card p-5 text-sm">
+          <p className="flex items-center gap-2 font-medium text-warning">
+            <ShieldAlert size={16} aria-hidden="true" />
             {visible.coverage
               ? "No matching location in India. Check the name, PIN code or coordinates."
               : "Borewell data is temporarily unavailable. Try again."}
           </p>
-          {!visible.coverage && <button type="button" onClick={() => runSearch({ ...search })}
-            className="min-h-9 rounded-md border border-border-default px-3 font-medium text-accent-primary">Retry</button>}
+          {!visible.coverage && (
+            <button
+              type="button"
+              onClick={() => runSearch({ ...search })}
+              className="rounded-lg border border-border-default bg-bg-secondary px-3.5 py-2 text-xs font-medium text-accent-primary transition-colors hover:border-accent-primary/50"
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
+
       {visible?.kind === "ready" && (
         <div className="min-w-0 space-y-6">
           {visible.report.coverage_advisory && (
-            <aside aria-label="Regional groundwater coverage" className="rounded-xl border border-border-default bg-bg-card p-4 text-sm leading-relaxed text-text-secondary">
+            <aside
+              aria-label="Regional groundwater coverage"
+              className="rounded-card border border-warning/35 bg-warning/10 p-4 text-sm leading-relaxed text-text-primary"
+            >
               {visible.report.coverage_advisory}
             </aside>
           )}
+
           <DomesticWaterProvenance report={visible.report} />
           <HouseholdImpact report={visible.report} />
+
           {Object.keys(visible.report.exceedance_probabilities ?? {}).length > 0 && (
-            <section aria-labelledby="exceedance-risk" className="space-y-3 rounded-xl border border-border-default bg-bg-card p-4">
-              <h2 id="exceedance-risk" className="text-xl font-semibold">BIS exceedance risk probabilities</h2>
-              <p className="text-sm leading-relaxed text-text-secondary">
-                Model estimates from regional borewell monitoring. Confirm your household water with a local test.
-              </p>
-              <ul className="grid gap-3 sm:grid-cols-2">
-                {Object.values(visible.report.exceedance_probabilities ?? {}).map(risk => {
+            <section
+              aria-labelledby="exceedance-risk"
+              className="space-y-4 rounded-card border border-border-default bg-bg-card p-5 shadow-card sm:p-6"
+            >
+              <div>
+                <h2 id="exceedance-risk" className="text-lg font-semibold text-text-primary">
+                  BIS exceedance risk probabilities
+                </h2>
+                <p className="mt-1 text-sm leading-relaxed text-text-secondary">
+                  Calibrated model estimates from regional borewell monitoring. Confirm household drinking water with a
+                  local laboratory test.
+                </p>
+              </div>
+              <ul className="grid gap-4 sm:grid-cols-2">
+                {Object.values(visible.report.exceedance_probabilities ?? {}).map((risk) => {
                   const percent = Math.round(risk.probability * 100);
+                  const tone = percent >= 65 ? "text-danger" : percent >= 35 ? "text-warning" : "text-safe";
                   return (
-                    <li key={risk.label} className="space-y-1.5">
-                      <div className="flex flex-wrap justify-between gap-x-2 text-sm">
-                        <span>{risk.label}</span>
-                        <span className="tabular-nums">{percent}%</span>
+                    <li key={risk.label} className="space-y-2 rounded-xl border border-border-default bg-bg-secondary/50 p-3.5">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
+                        <span className="font-medium text-text-primary">{risk.label}</span>
+                        <span className={`font-mono text-sm font-semibold tabular-nums ${tone}`}>{percent}%</span>
                       </div>
-                      <meter aria-label={risk.label} min={0} max={1} value={risk.probability}
-                        className="block h-2 w-full appearance-none [&::-webkit-meter-bar]:border-0 [&::-webkit-meter-bar]:bg-bg-primary [&::-webkit-meter-optimum-value]:bg-accent-primary [&::-moz-meter-bar]:bg-accent-primary" />
+                      <meter
+                        aria-label={risk.label}
+                        min={0}
+                        max={1}
+                        value={risk.probability}
+                        className="block h-2 w-full overflow-hidden rounded-full appearance-none [&::-moz-meter-bar]:bg-accent-primary [&::-webkit-meter-bar]:rounded-full [&::-webkit-meter-bar]:border-0 [&::-webkit-meter-bar]:bg-bg-primary [&::-webkit-meter-optimum-value]:rounded-full [&::-webkit-meter-optimum-value]:bg-accent-primary"
+                      />
                     </li>
                   );
                 })}
               </ul>
             </section>
           )}
+
           <section aria-labelledby="home-treatment" className="space-y-3">
-            <h2 id="home-treatment" className="text-xl font-semibold">Recommended home treatment</h2>
-            <ul className="grid gap-2 sm:grid-cols-2">
-              {[...visible.report.recommended_treatment].sort((a, b) => a.priority - b.priority).map(item => (
-                <li key={item.treatment} className="min-w-0 rounded-lg border border-border-default bg-bg-card p-3">
-                  <h3 className="font-medium">{item.treatment}</h3>
-                  <p className="mt-1 break-words text-sm leading-relaxed text-text-secondary">{item.reason}</p>
-                  {item.note && <p className="mt-1 text-xs leading-relaxed text-text-secondary">{item.note}</p>}
-                </li>
-              ))}
+            <h2 id="home-treatment" className="flex items-center gap-2 text-lg font-semibold text-text-primary">
+              <Wrench size={17} className="text-accent-primary" aria-hidden="true" />
+              Recommended home treatment
+            </h2>
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {[...visible.report.recommended_treatment]
+                .sort((a, b) => a.priority - b.priority)
+                .map((item) => (
+                  <li
+                    key={item.treatment}
+                    className="min-w-0 rounded-card border border-border-default bg-bg-card p-4 shadow-card"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="font-semibold text-text-primary">{item.treatment}</h3>
+                      <span className="shrink-0 rounded-full border border-border-default bg-bg-secondary px-2 py-0.5 font-mono text-[11px] text-text-secondary">
+                        P{item.priority}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 break-words text-sm leading-relaxed text-text-secondary">{item.reason}</p>
+                    {item.note && <p className="mt-1.5 text-xs leading-relaxed text-text-muted">{item.note}</p>}
+                  </li>
+                ))}
             </ul>
           </section>
+
           <DomesticWaterChemistry report={visible.report} />
           {visible.report.nearby_surface_river && <SurfaceRiverCard river={visible.report.nearby_surface_river} />}
         </div>

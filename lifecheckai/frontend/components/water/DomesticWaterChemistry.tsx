@@ -1,4 +1,4 @@
-﻿import type { DomesticParameter, DomesticWater } from "@/lib/api/domesticWater";
+import type { DomesticParameter, DomesticWater } from "@/lib/api/domesticWater";
 import { parameterLabels, readingNumber, showReading } from "./domesticWaterDisplay";
 
 const limits: Record<DomesticParameter, string> = {
@@ -57,11 +57,15 @@ export function DomesticWaterChemistry({ report }: { report: DomesticWater }) {
         <a className="text-accent-primary underline underline-offset-4"
           href="https://www.pib.gov.in/PressReleasePage.aspx?PRID=1807834&lang=2&reg=48">Drinking-water standards</a>
       </p>
-      <div role="region" aria-label="Scrollable chemistry and forecasts table" tabIndex={0}
-        className="max-w-full overflow-x-auto rounded-lg border border-border-default">
+      <div
+        role="region"
+        aria-label="Scrollable chemistry and forecasts table"
+        tabIndex={0}
+        className="max-w-full overflow-x-auto rounded-card border border-border-default bg-bg-card shadow-card"
+      >
         <table className="w-full min-w-[650px] text-left text-sm tabular-nums [&_td]:align-top [&_th]:align-top">
-          <thead className="bg-bg-secondary text-text-secondary">
-            <tr className="[&_th]:px-3 [&_th]:py-2 [&_th]:font-medium">
+          <thead className="border-b border-border-default bg-bg-secondary/80 text-xs uppercase tracking-wider text-text-muted">
+            <tr className="[&_th]:px-4 [&_th]:py-3 [&_th]:font-medium">
               <th scope="col">Parameter</th><th scope="col">Measured</th><th scope="col">BIS IS 10500 Limit</th>
               <th scope="col">1-Yr Forecast (p10–p90)</th><th scope="col">Method / Status</th>
             </tr>
@@ -72,7 +76,7 @@ export function DomesticWaterChemistry({ report }: { report: DomesticWater }) {
               const forecast = report.forecasts[parameter];
               const hasRange = forecast?.forecast_method === "lightgbm_1yr" && forecast.p10 != null && forecast.p90 != null;
               return (
-                <tr key={parameter} className="[&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2">
+                <tr key={parameter} className="transition-colors hover:bg-bg-card-hover/50 [&_td]:px-4 [&_td]:py-3 [&_th]:px-4 [&_th]:py-3">
                   <th scope="row" className="font-medium">{parameterLabels[parameter]}</th>
                   <td>
                     {showReading(measured?.value, measured?.unit ?? "")}
@@ -105,8 +109,8 @@ export function DomesticWaterChemistry({ report }: { report: DomesticWater }) {
         </table>
       </div>
       {hasDrivers && (
-        <details className="rounded-lg border border-border-default p-4">
-          <summary className="cursor-pointer font-semibold">Model transparency and SHAP drivers</summary>
+        <details className="rounded-card border border-border-default bg-bg-card p-5 shadow-card">
+          <summary className="cursor-pointer text-sm font-semibold text-text-primary">Model transparency and SHAP drivers</summary>
           <p className="mt-2 text-sm text-text-secondary">SHAP values explain changes to the model estimate on a logarithmic scale.</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             {driverGroups.map(({ parameter, drivers }) => (

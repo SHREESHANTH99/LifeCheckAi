@@ -10,7 +10,6 @@ import { safetyKeys } from "@/hooks/queries/queryKeys";
 import { useSafetyData } from "@/app/hooks/useSafetyData";
 import { SearchBar } from "@/components/ui/SearchBar";
 import { Card } from "@/components/ui/Card";
-import { LoadingPulse } from "@/components/ui/LoadingPulse";
 import { DashboardSkeleton } from "@/components/dashboard/DashboardSkeleton";
 import { SafetyHero } from "@/components/dashboard/SafetyHero";
 import { MetricRail } from "@/components/dashboard/MetricRail";
@@ -29,7 +28,7 @@ import { VoiceBriefingButton } from "@/components/voice/VoiceBriefingButton";
 import { VoiceSettingsPanel } from "@/components/voice/VoiceSettingsPanel";
 import { useCityRealtime } from "@/hooks/useCityRealtime";
 import { useProactiveVoiceAlerts } from "@/hooks/useProactiveVoiceAlerts";
-import { Wind, AlertTriangle } from "lucide-react";
+import { Wind, AlertTriangle, Map, Bell, Droplets, MessageSquare } from "lucide-react";
 import { Dialog, DialogFooter, DialogClose } from "@/components/ui/Dialog";
 import { INDIAN_STATE_NAMES } from "@/lib/indiaLocations";
 
@@ -70,11 +69,11 @@ function storeMonitored(cities: string[]) {
 
 const containerVariants = {
   hidden: { opacity: 0 },
-  visible: { opacity: 1, transition: { staggerChildren: 0.08 } },
+  visible: { opacity: 1, transition: { staggerChildren: 0.06 } },
 };
 const itemVariants = {
-  hidden: { opacity: 0, y: 16 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.4 } },
+  hidden: { opacity: 0, y: 12 },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.3 } },
 };
 
 function DashboardPageContent() {
@@ -83,12 +82,15 @@ function DashboardPageContent() {
   const clearCity = useCallback(() => router.push("/dashboard"), [router]);
   const { data, loading, error, city, search: selectCity, refresh, isLocating, locateMe } =
     useSafetyData(searchParams.get("city") ?? undefined, clearCity);
-  const search = useCallback((input: string) => {
-    const requested = normalizeCityName(input);
-    if (!requested) return;
-    selectCity(requested);
-    router.push(`/dashboard?city=${encodeURIComponent(requested)}`);
-  }, [router, selectCity]);
+  const search = useCallback(
+    (input: string) => {
+      const requested = normalizeCityName(input);
+      if (!requested) return;
+      selectCity(requested);
+      router.push(`/dashboard?city=${encodeURIComponent(requested)}`);
+    },
+    [router, selectCity],
+  );
   const { watcherCount } = useCityRealtime(data?.city || city, data?.coordinates);
   const storedCities = useSyncExternalStore(subscribeMonitored, readMonitored, () => "[]");
   const monitoredCities = useMemo<string[]>(() => {
@@ -131,26 +133,28 @@ function DashboardPageContent() {
     storeMonitored(monitoredCities.filter((entry) => entry !== cityName));
   };
 
-  const monitoredEntries = monitoredCities.map<MonitoredCitySnapshot>((entry, index) => {
-    const query = monitoredQueries[index];
-    const snapshot = query?.data;
-    return {
-      city: entry,
-      verdict: snapshot?.overall.verdict ?? "UNKNOWN",
-      summary: snapshot?.overall.summary ?? (query?.isPending ? "Loading conditions…" : "Conditions unavailable."),
-      aqi: snapshot?.air_quality.aqi ?? null,
-      temp: snapshot?.weather.temp_celsius ?? null,
-      humidity: snapshot?.weather.humidity_percent ?? null,
-      pollenLevel: snapshot?.pollen?.level ?? "",
-      source: snapshot?.source ?? "unavailable",
-      updatedAt: query?.dataUpdatedAt ?? 0,
-    };
-  }).sort((a, b) => {
-    if (sortMode === "name") return a.city.localeCompare(b.city);
-    if (sortMode === "aqi") return (b.aqi ?? -1) - (a.aqi ?? -1);
-    const riskRank = { UNSAFE: 0, CAUTION: 1, SAFE: 2, UNKNOWN: 3 };
-    return riskRank[a.verdict] - riskRank[b.verdict];
-  });
+  const monitoredEntries = monitoredCities
+    .map<MonitoredCitySnapshot>((entry, index) => {
+      const query = monitoredQueries[index];
+      const snapshot = query?.data;
+      return {
+        city: entry,
+        verdict: snapshot?.overall.verdict ?? "UNKNOWN",
+        summary: snapshot?.overall.summary ?? (query?.isPending ? "Loading conditions…" : "Conditions unavailable."),
+        aqi: snapshot?.air_quality.aqi ?? null,
+        temp: snapshot?.weather.temp_celsius ?? null,
+        humidity: snapshot?.weather.humidity_percent ?? null,
+        pollenLevel: snapshot?.pollen?.level ?? "",
+        source: snapshot?.source ?? "unavailable",
+        updatedAt: query?.dataUpdatedAt ?? 0,
+      };
+    })
+    .sort((a, b) => {
+      if (sortMode === "name") return a.city.localeCompare(b.city);
+      if (sortMode === "aqi") return (b.aqi ?? -1) - (a.aqi ?? -1);
+      const riskRank = { UNSAFE: 0, CAUTION: 1, SAFE: 2, UNKNOWN: 3 };
+      return riskRank[a.verdict] - riskRank[b.verdict];
+    });
 
   const fetchLocationSuggestions = searchIndianLocations;
 
@@ -172,24 +176,32 @@ function DashboardPageContent() {
 
   useEffect(() => {
     if (!data) return;
-    document.title = `${data.city} Safety Report — ${profileConfig.label} Profile`;
-  }, [data, profileConfig.label]);
+    document.title = `${data.city} Conditions — LifeCheck AI`;
+  }, [data]);
 
   const personalRisk = useMemo(() => (!data ? null : calculatePersonalizedRisk(data, profileConfig)), [data, profileConfig]);
   const alertCount = data?.alerts?.length ?? 0;
 
-  // ── Error state ──────────────────────────────────────────────────────────
   if (error && !data) {
     return (
-      <div className="min-h-screen px-4 sm:px-8 lg:px-16 py-8">
-        <div className="max-w-2xl mx-auto mt-8">
-          <SearchBar onSearch={search} onUseCurrentLocation={locateMe} placeholder="Search any city..." isLocating={isLocating} quickCities={smartQuickCities} fetchSuggestions={fetchLocationSuggestions} />
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mt-8">
-            <Card className="border-unsafe/30 text-center py-12">
-              <AlertTriangle size={48} className="text-unsafe mx-auto mb-4" />
+      <div className="min-h-screen px-4 py-8 sm:px-8">
+        <div className="mx-auto mt-6 max-w-2xl">
+          <SearchBar
+            onSearch={search}
+            onUseCurrentLocation={locateMe}
+            placeholder="Search a city, PIN code, or coordinates"
+            isLocating={isLocating}
+            quickCities={smartQuickCities}
+            fetchSuggestions={fetchLocationSuggestions}
+          />
+          <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="mt-6">
+            <Card className="border-danger/35 py-10 text-center">
+              <AlertTriangle size={36} className="mx-auto mb-3 text-danger" aria-hidden="true" />
               <h1 className="h3-card mb-2">Conditions unavailable</h1>
               <p className="body-base mb-6">{error}</p>
-              <button onClick={refresh} className="btn-primary">Try Again</button>
+              <button type="button" onClick={refresh} className="btn-primary">
+                Try again
+              </button>
             </Card>
           </motion.div>
         </div>
@@ -197,17 +209,27 @@ function DashboardPageContent() {
     );
   }
 
-  // ── Empty state ──────────────────────────────────────────────────────────
-  if (!data && !loading) {
+  if (loading && !data) {
+    return <DashboardSkeleton />;
+  }
+
+  if (!data) {
     return (
-      <div className="min-h-screen px-4 sm:px-8 lg:px-16 py-8">
-        <div className="max-w-2xl mx-auto mt-8">
-          <SearchBar onSearch={search} onUseCurrentLocation={locateMe} placeholder="Search for an Indian city" isLocating={isLocating} quickCities={smartQuickCities} fetchSuggestions={fetchLocationSuggestions} />
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mt-8">
-            <Card className="text-center py-16">
-              <Wind size={48} className="text-text-muted mx-auto mb-4" />
+      <div className="min-h-screen px-4 py-8 sm:px-8">
+        <div className="mx-auto mt-6 max-w-2xl">
+          <SearchBar
+            onSearch={search}
+            onUseCurrentLocation={locateMe}
+            placeholder="Search for an Indian city, PIN code, or coordinates"
+            isLocating={isLocating}
+            quickCities={smartQuickCities}
+            fetchSuggestions={fetchLocationSuggestions}
+          />
+          <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="mt-6">
+            <Card className="py-14 text-center">
+              <Wind size={36} className="mx-auto mb-3 text-text-muted" aria-hidden="true" />
               <h1 className="h3-card mb-2">Find city conditions</h1>
-              <p className="body-base">Search for a city to see the available outdoor readings.</p>
+              <p className="body-base">Search for any Indian city or PIN code to review current air and weather conditions.</p>
             </Card>
           </motion.div>
         </div>
@@ -215,9 +237,8 @@ function DashboardPageContent() {
     );
   }
 
-  // ── Main dashboard ────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen pb-24">
       <DashboardSearchBar
         data={data}
         loading={loading}
@@ -230,118 +251,161 @@ function DashboardPageContent() {
         fetchSuggestions={fetchLocationSuggestions}
       />
 
-      {loading && <LoadingPulse inline text="Fetching safety data..." />}
+      <motion.div
+        variants={containerVariants}
+        initial="hidden"
+        animate="visible"
+        className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 sm:px-8 sm:py-8"
+      >
+        <SafetyHero data={data} variants={itemVariants} />
 
-      {data && (
-        <motion.div
-          variants={containerVariants}
-          initial="hidden"
-          animate="visible"
-          className="max-w-7xl mx-auto px-4 sm:px-8 py-8 flex flex-col gap-6"
-        >
-          {/* Verdict hero */}
-          <SafetyHero data={data} variants={itemVariants} />
+        <MetricRail data={data} variants={itemVariants} />
 
-          {/* AQI / Temp / Pollen / UV rail */}
-          <MetricRail data={data} variants={itemVariants} />
-          {error && <p role="status" className="text-sm text-warning">{error}</p>}
+        {error && (
+          <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-4 py-2.5 text-sm text-warning">
+            {error}
+          </p>
+        )}
 
-          <nav aria-label="More about this city" className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-            <Link className="text-accent-primary underline underline-offset-4" href={`/map?city=${encodeURIComponent(data.city)}`}>Hazard map</Link>
-            <Link className="text-accent-primary underline underline-offset-4" href={`/alerts?city=${encodeURIComponent(data.city)}`}>Local alerts</Link>
-            <Link className="text-accent-primary underline underline-offset-4" href={data.water?.state ? `/water?state=${encodeURIComponent(data.water.state)}` : "/water"}>Water records</Link>
-            <Link className="text-accent-primary underline underline-offset-4" href={`/chat?city=${encodeURIComponent(data.city)}`}>Ask about conditions</Link>
-          </nav>
+        <nav aria-label="More about this city" className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          <Link
+            className="flex items-center gap-2.5 rounded-xl border border-border-default bg-bg-card px-4 py-3 text-sm font-medium text-text-primary transition-colors hover:border-accent-primary/50 hover:bg-bg-card-hover"
+            href={`/map?city=${encodeURIComponent(data.city)}`}
+          >
+            <Map size={16} className="shrink-0 text-accent-primary" aria-hidden="true" />
+            <span>Hazard map</span>
+          </Link>
+          <Link
+            className="flex items-center gap-2.5 rounded-xl border border-border-default bg-bg-card px-4 py-3 text-sm font-medium text-text-primary transition-colors hover:border-accent-primary/50 hover:bg-bg-card-hover"
+            href={`/alerts?city=${encodeURIComponent(data.city)}`}
+          >
+            <Bell size={16} className="shrink-0 text-accent-primary" aria-hidden="true" />
+            <span>Local alerts</span>
+          </Link>
+          <Link
+            className="flex items-center gap-2.5 rounded-xl border border-border-default bg-bg-card px-4 py-3 text-sm font-medium text-text-primary transition-colors hover:border-accent-primary/50 hover:bg-bg-card-hover"
+            href={data.water?.state ? `/water?city=${encodeURIComponent(data.city)}&state=${encodeURIComponent(data.water.state)}` : `/water?city=${encodeURIComponent(data.city)}`}
+          >
+            <Droplets size={16} className="shrink-0 text-accent-primary" aria-hidden="true" />
+            <span>Water records</span>
+          </Link>
+          <Link
+            className="flex items-center gap-2.5 rounded-xl border border-border-default bg-bg-card px-4 py-3 text-sm font-medium text-text-primary transition-colors hover:border-accent-primary/50 hover:bg-bg-card-hover"
+            href={`/chat?city=${encodeURIComponent(data.city)}`}
+          >
+            <MessageSquare size={16} className="shrink-0 text-accent-primary" aria-hidden="true" />
+            <span>Ask about conditions</span>
+          </Link>
+        </nav>
 
-          <SafetyTimeline currentData={data} />
-          {Object.keys(data.air_quality.pollutants).length > 0 && (
-            <details className="border-b border-border-default pb-4">
-              <summary className="cursor-pointer font-medium">Pollutant readings</summary>
-              <dl className="mt-3 grid grid-cols-2 gap-3 text-sm tabular-nums sm:grid-cols-4">
-                {Object.entries(data.air_quality.pollutants).map(([name, reading]) => (
-                  <div key={name}>
-                    <dt className="text-text-secondary">{name.toUpperCase()}</dt>
-                    <dd>{reading.value.toLocaleString("en-IN")} {reading.units}</dd>
-                  </div>
-                ))}
-              </dl>
-            </details>
-          )}
+        <SafetyTimeline currentData={data} />
 
-          {/* Profile + Voice settings strip */}
-          <motion.div variants={itemVariants} className="card !p-0 overflow-hidden mb-2">
-            <div className="flex flex-col sm:flex-row divide-y sm:divide-y-0 sm:divide-x divide-border-default">
-              <div className="flex-1 p-4 bg-bg-card">
-                <HealthProfileSelector
-                  onProfileChange={(profile, config) => { setSelectedProfile(profile); setProfileConfig(config); }}
-                  embedded={true}
-                />
-              </div>
-              <div className="flex-1 p-4 bg-bg-card">
-                <VoiceSettingsPanel embedded={true} />
-              </div>
-            </div>
-          </motion.div>
+        {Object.keys(data.air_quality.pollutants).length > 0 && (
+          <details className="rounded-card border border-border-default bg-bg-card p-5 shadow-card">
+            <summary className="cursor-pointer text-sm font-semibold text-text-primary">
+              Pollutant breakdown ({Object.keys(data.air_quality.pollutants).length} parameters)
+            </summary>
+            <dl className="mt-4 grid grid-cols-2 gap-3 text-sm tabular-nums sm:grid-cols-4">
+              {Object.entries(data.air_quality.pollutants).map(([name, reading]) => (
+                <div key={name} className="rounded-lg border border-border-default bg-bg-secondary/50 p-3">
+                  <dt className="text-xs font-medium uppercase tracking-wider text-text-secondary">{name}</dt>
+                  <dd className="mt-1 font-mono text-base font-semibold text-text-primary">
+                    {reading.value.toLocaleString("en-IN", { maximumFractionDigits: 1 })}{" "}
+                    <span className="text-xs font-normal text-text-muted">{reading.units}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        )}
 
-          {/* Personalized risk panel */}
-          {selectedProfile !== "general" && personalRisk && (
-            <motion.div variants={itemVariants}>
-              <PersonalRiskCard
-                risk={personalRisk}
-                profile={profileConfig}
-                onChangeProfile={() => window.dispatchEvent(new CustomEvent("lifecheck:open-profile"))}
+        <motion.div variants={itemVariants} className="overflow-hidden rounded-card border border-border-default bg-bg-card shadow-card">
+          <div className="flex flex-col divide-y divide-border-default lg:flex-row lg:divide-x lg:divide-y-0">
+            <div className="flex-1 p-5">
+              <HealthProfileSelector
+                onProfileChange={(profile, config) => {
+                  setSelectedProfile(profile);
+                  setProfileConfig(config);
+                }}
+                embedded
               />
-            </motion.div>
-          )}
-
-          {/* Monitored territories */}
-          <MonitoredCityGrid
-            entries={monitoredEntries}
-            onSearch={search}
-            onAdd={addMonitoredCity}
-            onRemove={removeMonitoredCity}
-            currentCity={data?.city}
-            sortMode={sortMode}
-            onSortChange={setSortMode}
-            variants={itemVariants}
-          />
-
-          {/* Active alerts dialog — opened from voice alert or external event */}
-          {data.alerts && data.alerts.length > 0 && (
-            <Dialog
-              open={alertsDialogOpen}
-              onOpenChange={setAlertsDialogOpen}
-              title={`Active Alerts — ${data.city}`}
-              description={`${data.alerts.length} alert${data.alerts.length !== 1 ? "s" : ""} detected for your current location.`}
-              trigger={<button type="button"
-                className="self-start rounded-md border border-border-default px-3 py-2 text-sm text-text-secondary">
-                View {alertCount} condition {alertCount === 1 ? "flag" : "flags"}
-              </button>}
-            >
-              <ul className="flex flex-col gap-3 max-h-80 overflow-y-auto pr-1">
-                {data.alerts.map((alert, i) => (
-                  <li key={alert.id ?? i} className="flex items-start gap-3 p-3 rounded-xl bg-white/5 border border-white/8">
-                    <span className={`shrink-0 mt-0.5 w-2 h-2 rounded-full ${
-                      alert.severity === "critical" || alert.severity === "UNSAFE" ? "bg-danger" :
-                      alert.severity === "high" || alert.severity === "CAUTION" ? "bg-warning" : "bg-safe"
-                    }`} aria-hidden="true" />
-                    <div>
-                      {alert.title && <p className="text-sm font-semibold text-text-primary">{alert.title}</p>}
-                      <p className="text-xs text-text-muted mt-0.5">{alert.message ?? alert.description ?? "No details."}</p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              <DialogFooter>
-                <DialogClose asChild>
-                  <button className="btn-primary text-sm">Dismiss</button>
-                </DialogClose>
-              </DialogFooter>
-            </Dialog>
-          )}
+            </div>
+            <div className="flex-1 p-5">
+              <VoiceSettingsPanel embedded />
+            </div>
+          </div>
         </motion.div>
-      )}
-      <VoiceBriefingButton safetyData={data || null} />
+
+        {selectedProfile !== "general" && personalRisk && (
+          <motion.div variants={itemVariants}>
+            <PersonalRiskCard
+              risk={personalRisk}
+              profile={profileConfig}
+              onChangeProfile={() => window.dispatchEvent(new CustomEvent("lifecheck:open-profile"))}
+            />
+          </motion.div>
+        )}
+
+        <MonitoredCityGrid
+          entries={monitoredEntries}
+          onSearch={search}
+          onAdd={addMonitoredCity}
+          onRemove={removeMonitoredCity}
+          currentCity={data.city}
+          sortMode={sortMode}
+          onSortChange={setSortMode}
+          variants={itemVariants}
+        />
+
+        {data.alerts && data.alerts.length > 0 && (
+          <Dialog
+            open={alertsDialogOpen}
+            onOpenChange={setAlertsDialogOpen}
+            title={`Active condition flags — ${data.city}`}
+            description={`${data.alerts.length} flag${data.alerts.length !== 1 ? "s" : ""} detected for your current location.`}
+            trigger={
+              <button
+                type="button"
+                className="self-start rounded-lg border border-border-default bg-bg-card px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:border-border-light hover:bg-bg-card-hover"
+              >
+                View {alertCount} condition {alertCount === 1 ? "flag" : "flags"}
+              </button>
+            }
+          >
+            <ul className="flex max-h-80 flex-col gap-3 overflow-y-auto pr-1">
+              {data.alerts.map((alert, i) => (
+                <li key={alert.id ?? i} className="flex items-start gap-3 rounded-xl border border-border-default bg-bg-secondary/60 p-3">
+                  <span
+                    className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                      alert.severity === "critical" || alert.severity === "UNSAFE"
+                        ? "bg-danger"
+                        : alert.severity === "high" || alert.severity === "CAUTION"
+                        ? "bg-warning"
+                        : "bg-safe"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <div>
+                    {alert.title && <p className="text-sm font-semibold text-text-primary">{alert.title}</p>}
+                    <p className="mt-0.5 text-xs leading-relaxed text-text-secondary">
+                      {alert.message ?? alert.description ?? "No details."}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <DialogFooter>
+              <DialogClose asChild>
+                <button type="button" className="btn-primary text-sm">
+                  Dismiss
+                </button>
+              </DialogClose>
+            </DialogFooter>
+          </Dialog>
+        )}
+      </motion.div>
+
+      <VoiceBriefingButton safetyData={data} />
     </div>
   );
 }

@@ -12,43 +12,52 @@ interface PersonalRiskCardProps {
 }
 
 export function PersonalRiskCard({ risk, profile, onChangeProfile }: PersonalRiskCardProps) {
-  const color =
+  const tone =
     risk.personalRiskLevel === "safe"
-      ? "border-safe text-safe"
+      ? { border: "border-safe/40", text: "text-safe", ring: "border-safe/60" }
       : risk.personalRiskLevel === "caution"
-      ? "border-caution text-caution"
-      : "border-unsafe text-unsafe";
+      ? { border: "border-warning/40", text: "text-warning", ring: "border-warning/60" }
+      : { border: "border-danger/40", text: "text-danger", ring: "border-danger/60" };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: -10 }}
+    <motion.section
+      aria-label="Personalized risk level"
+      initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
-      className={`card border ${color}`}
+      className={`card border ${tone.border}`}
     >
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs uppercase tracking-wide text-text-muted">Your Personal Risk Level</p>
-          <p className="text-2xl font-semibold mt-1">{profile.emoji} {profile.label}</p>
-          <p className="text-sm text-text-secondary mt-2">{risk.personalAdvice}</p>
+          <p className="text-xs font-medium uppercase tracking-wider text-text-muted">Personal Risk Assessment</p>
+          <p className={`mt-1 text-xl font-semibold ${tone.text}`}>{profile.label} profile</p>
+          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-text-secondary">{risk.personalAdvice}</p>
         </div>
-        <div className="w-24 h-24 rounded-full border-4 border-border-default flex items-center justify-center">
-          <span className="text-2xl font-family-mono font-bold">{risk.riskScore}</span>
+        <div
+          className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-full border-2 bg-bg-secondary/60 ${tone.ring}`}
+        >
+          <span className={`font-mono text-2xl font-semibold tabular-nums ${tone.text}`}>{risk.riskScore}</span>
+          <span className="text-[10px] uppercase tracking-wider text-text-muted">Score</span>
         </div>
       </div>
 
       {risk.profileWarnings.length > 0 && (
-        <div className="mt-4 space-y-2">
+        <ul className="mt-4 space-y-1.5 border-t border-border-default pt-3">
           {risk.profileWarnings.map((warning) => (
-            <p key={warning} className="text-sm text-caution inline-flex items-start gap-2">
-              <AlertTriangle size={14} className="mt-0.5" /> {warning}
-            </p>
+            <li key={warning} className="flex items-start gap-2 text-sm text-warning">
+              <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>{warning}</span>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
-      <button onClick={onChangeProfile} className="mt-4 text-sm text-accent-blue hover:text-accent-primary cursor-pointer min-h-11 px-1">
-        Change Profile
+      <button
+        type="button"
+        onClick={onChangeProfile}
+        className="mt-4 cursor-pointer text-xs font-medium text-accent-primary underline underline-offset-4 hover:brightness-110"
+      >
+        Change profile
       </button>
-    </motion.div>
+    </motion.section>
   );
 }

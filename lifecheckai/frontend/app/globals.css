@@ -1,27 +1,27 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root, [data-theme="default"] {
-  --color-bg-primary: #18181b;
-  --color-bg-secondary: #1c1c1f;
-  --color-bg-card: #18181b;
-  --color-border-default: #3f3f46;
+  --color-bg-primary: #111215;
+  --color-bg-secondary: #1e2026;
+  --color-bg-card: #181a20;
+  --color-bg-card-hover: #21242c;
+  --color-border-default: #2a2d36;
+  --color-border-light: #3b404d;
 
-  --font-family-body: 'Outfit', sans-serif;
-  --font-family-mono: 'JetBrains Mono', monospace;
+  --font-family-body: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-family-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   --color-accent-primary: #4FA8C4;
-  
+
   --color-safe: #10B981;
   --color-warning: #F59E0B;
   --color-danger: #EF4444;
 
-  --radius-default: 16px;
+  --radius-default: 14px;
   --radius-sm: 10px;
-  --radius-btn: 12px;
+  --radius-btn: 10px;
 }
 
 * {
@@ -34,12 +34,13 @@ html {
   scroll-behavior: smooth;
   scroll-padding-top: 80px;
   border-top: 0 !important;
+  color-scheme: dark;
 }
 
 body {
   font-family: var(--font-family-body);
   background-color: var(--color-bg-primary);
-  color: #ffffff;
+  color: #f4f4f6;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -48,8 +49,9 @@ body {
 
 :focus-visible {
   outline: 2px solid var(--color-accent-primary);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
+
 h1, h2, h3, .heading {
   font-family: var(--font-family-body);
 }
@@ -71,35 +73,41 @@ h1, h2, h3, .heading {
   }
 }
 
-/* ─── Glass Card & Interactions ─── */
-.glass {
+.card {
   background: var(--color-bg-card);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-default);
-  transition: all 0.2s ease-out;
+  padding: 1.25rem;
+}
+
+.glass {
+  background: var(--color-bg-card);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-default);
+  transition: border-color 0.2s ease-out, background-color 0.2s ease-out;
 }
 
 .glass:hover {
-  border-color: rgba(255, 255, 255, 0.15);
+  border-color: var(--color-border-light);
 }
 
 @layer utilities {
   .interactive-base {
-    @apply transition-all duration-200 ease-out hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary/40;
+    @apply transition-all duration-200 ease-out hover:border-border-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary/40;
   }
-  
+
   .h1-display {
-    @apply text-3xl sm:text-4xl font-bold tracking-tight text-white leading-tight;
+    @apply text-3xl sm:text-4xl font-semibold tracking-tight text-text-primary leading-tight;
   }
-  
+
   .h2-section {
-    @apply text-xl sm:text-2xl font-bold text-white tracking-tight leading-snug;
+    @apply text-xl sm:text-2xl font-semibold text-text-primary tracking-tight leading-snug;
   }
 
   .h3-card {
-    @apply text-lg font-bold text-white leading-snug;
+    @apply text-lg font-semibold text-text-primary leading-snug;
   }
 
   .body-base {
@@ -107,54 +115,112 @@ h1, h2, h3, .heading {
   }
 
   .caption-muted {
-    @apply text-xs font-semibold uppercase tracking-wider text-text-muted;
+    @apply text-xs font-medium uppercase tracking-wider text-text-muted;
   }
 }
 
-/* Base button */
 .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
   background-color: var(--color-accent-primary);
-  color: var(--color-bg-primary);
+  color: #0d1117;
   border-radius: var(--radius-btn);
-  padding: 0.5rem 1.5rem;
+  padding: 0.55rem 1.25rem;
+  font-size: 0.875rem;
   font-weight: 600;
-  transition: all 0.2s ease-out;
+  transition: filter 0.15s ease-out, transform 0.15s ease-out, opacity 0.15s ease-out;
+  cursor: pointer;
 }
 
-.btn-primary:hover {
-  filter: brightness(1.1);
-  transform: translateY(-2px);
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .btn-danger {
-  background-color: color-mix(in srgb, var(--color-danger) 20%, transparent);
+  background-color: color-mix(in srgb, var(--color-danger) 16%, transparent);
   color: var(--color-danger);
-  border: 1px solid color-mix(in srgb, var(--color-danger) 40%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 35%, transparent);
   border-radius: var(--radius-btn);
-  padding: 0.5rem 1.5rem;
+  padding: 0.55rem 1.25rem;
+  font-size: 0.875rem;
   font-weight: 500;
-  transition: all 0.2s ease-out;
+  transition: background-color 0.15s ease-out;
+}
+
+/* ─── Leaflet Popup Integration ─── */
+.leaflet-container {
+  font-family: var(--font-family-body) !important;
+  background: #14161b !important;
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: #181a20 !important;
+  color: #f4f4f6 !important;
+  border: 1px solid #2a2d36;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
+}
+
+.leaflet-popup-content {
+  margin: 12px 14px !important;
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+}
+
+.leaflet-popup-content p {
+  margin: 4px 0 8px !important;
+  color: #a1a5b0;
+}
+
+.leaflet-popup-content button {
+  margin-top: 4px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #3b404d;
+  background: #21242c;
+  color: #4FA8C4;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.leaflet-popup-content button:hover:not(:disabled) {
+  border-color: #4FA8C4;
+  background: #272b36;
+}
+
+.leaflet-popup-close-button {
+  color: #a1a5b0 !important;
 }
 
 /* ─── Scrollbar ─── */
 ::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: var(--color-bg-primary);
 }
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-accent-primary) 30%, transparent);
+  background: rgba(255, 255, 255, 0.16);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--color-accent-primary) 60%, transparent);
+  background: rgba(79, 168, 196, 0.45);
 }
 
-/* ─── Selection ─── */
 ::selection {
   background: color-mix(in srgb, var(--color-accent-primary) 30%, transparent);
-  color: white;
+  color: #ffffff;
 }
-
-/* trigger recompile */

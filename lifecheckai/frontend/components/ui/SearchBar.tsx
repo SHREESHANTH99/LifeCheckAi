@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo, useRef, useEffect, useId } from "react";
-import { MapPin, Navigation, Search, Loader2, Clock3, Sparkles, X } from "lucide-react";
+import { MapPin, Navigation, Search, Loader2, Clock3, Compass, X } from "lucide-react";
 import { trackTaskStart, trackTaskComplete } from "@/lib/telemetry";
 
 const RECENT_SEARCHES_KEY = "lifecheck_recent_searches";
@@ -9,7 +9,7 @@ const MAX_RECENT = 6;
 const DEFAULT_POPULAR_CITIES = [
   "Mumbai",
   "Delhi",
-  "Bangalore",
+  "Bengaluru",
   "Chennai",
   "Hyderabad",
   "Kolkata",
@@ -40,7 +40,7 @@ type SuggestionItem = {
 export function SearchBar({
   onSearch,
   onUseCurrentLocation,
-  placeholder = "Search any city...",
+  placeholder = "Search a city, PIN code, or coordinates",
   inputId,
   isLoading = false,
   isLocating = false,
@@ -75,16 +75,18 @@ export function SearchBar({
   const persistRecent = useCallback((city: string) => {
     setRecentSearches((prev) => {
       const next = [city, ...prev.filter((item) => item.toLowerCase() !== city.toLowerCase())].slice(0, MAX_RECENT);
-      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+      try {
+        localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
       return next;
     });
   }, []);
 
   useEffect(() => {
     return () => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       requestRef.current?.abort();
     };
   }, []);
@@ -94,9 +96,7 @@ export function SearchBar({
       requestRef.current?.abort();
       setHighlight(-1);
       setRemoteSuggestions([]);
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
 
       const trimmed = inputValue.trim();
       if (!fetchSuggestions || trimmed.length < 2) {
@@ -116,9 +116,7 @@ export function SearchBar({
           if (controller.signal.aborted) return;
           setRemoteSuggestions([]);
         } finally {
-          if (!controller.signal.aborted) {
-            setIsFetchingSuggestions(false);
-          }
+          if (!controller.signal.aborted) setIsFetchingSuggestions(false);
         }
       }, 220);
     },
@@ -131,8 +129,6 @@ export function SearchBar({
       onSearch(trimmed);
       persistRecent(trimmed);
       setIsFocused(false);
-      // Telemetry: mark search submitted — dashboard will call trackTaskComplete
-      // when the safety verdict is rendered (via useSafetyData effect)
       trackTaskComplete("find_safety", { method: "search_bar", city: trimmed });
     }
   }, [query, isLoading, onSearch, persistRecent]);
@@ -212,8 +208,15 @@ export function SearchBar({
   const options = [...groupedSuggestions.recent, ...groupedSuggestions.live, ...groupedSuggestions.popular];
   const optionProps = (entry: SuggestionItem) => {
     const index = options.indexOf(entry);
-    return { id: `${listId}-${index}`, role: "option", "aria-selected": highlight === index, tabIndex: -1,
-      onMouseDown: (event: React.MouseEvent) => event.preventDefault(), onClick: () => submitSuggestion(entry) };
+    return {
+      id: `${listId}-${index}`,
+      role: "option",
+      type: "button" as const,
+      "aria-selected": highlight === index,
+      tabIndex: -1,
+      onMouseDown: (event: React.MouseEvent) => event.preventDefault(),
+      onClick: () => submitSuggestion(entry),
+    };
   };
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
@@ -222,8 +225,13 @@ export function SearchBar({
       event.preventDefault();
       setIsFocused(true);
       const offset = event.key === "ArrowDown" ? 1 : -1;
-      setHighlight(previous => previous < 0 ? (offset === 1 ? 0 : options.length - 1)
-        : (previous + offset + options.length) % options.length);
+      setHighlight((previous) =>
+        previous < 0
+          ? offset === 1
+            ? 0
+            : options.length - 1
+          : (previous + offset + options.length) % options.length,
+      );
     } else if (event.key === "Enter") {
       event.preventDefault();
       const selected = showDropdown ? options[highlight] : undefined;
@@ -238,10 +246,10 @@ export function SearchBar({
   return (
     <div className="relative w-full">
       <div
-        className={`relative flex items-center w-full h-14 rounded-full border border-slate-700/80 bg-bg-card transition-all duration-200 focus-within:border-accent-primary/40 focus-within:ring-1 focus-within:ring-accent-primary/40 ${className}`}
+        className={`relative flex h-12 w-full items-center rounded-xl border border-border-default bg-bg-card transition-colors duration-150 focus-within:border-accent-primary/70 focus-within:ring-2 focus-within:ring-accent-primary/20 ${className}`}
       >
-        <div className="flex items-center justify-center pl-5 text-white">
-          <MapPin size={20} />
+        <div className="flex items-center justify-center pl-3.5 text-text-muted">
+          <MapPin size={17} aria-hidden="true" />
         </div>
         <input
           suppressHydrationWarning
@@ -263,77 +271,86 @@ export function SearchBar({
           onFocus={() => {
             setIsFocused(true);
             requestRemoteSuggestions(query);
-            // Telemetry: user started looking for a city via standard search bar
             trackTaskStart("find_safety");
           }}
           onBlur={() => setTimeout(() => setIsFocused(false), 120)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm font-medium text-text-primary placeholder-text-muted outline-none"
+          className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm text-text-primary placeholder-text-muted outline-none"
           disabled={isLoading}
         />
         {query.trim() && !isLoading && (
           <button
+            type="button"
             suppressHydrationWarning
-            onClick={() => { setQuery(""); requestRemoteSuggestions(""); }}
-            className="flex items-center justify-center h-8 w-8 rounded-full text-text-muted hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-accent-primary focus-visible:outline-none"
+            onClick={() => {
+              setQuery("");
+              requestRemoteSuggestions("");
+            }}
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-white/5 hover:text-text-primary"
             aria-label="Clear search"
           >
-            <X size={14} />
+            <X size={14} aria-hidden="true" />
           </button>
         )}
         <button
+          type="button"
           suppressHydrationWarning
           onClick={handleSubmit}
           disabled={isLoading || !query.trim()}
-          className="flex items-center justify-center h-10 w-10 shrink-0 mr-2 rounded-full bg-accent-primary text-white hover:brightness-110 hover:scale-105 active:scale-95 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-md focus-visible:ring-2 focus-visible:ring-accent-primary focus-visible:outline-none focus-visible:ring-offset-2 focus-visible:ring-offset-bg-card"
+          className="mr-1.5 flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-accent-primary text-[#0d1117] transition-all duration-150 hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
           aria-label="Search"
         >
           {isLoading ? (
-            <Loader2 size={18} className="animate-spin" />
+            <Loader2 size={16} className="animate-spin" aria-hidden="true" />
           ) : (
-            <Search size={18} />
+            <Search size={16} aria-hidden="true" />
           )}
         </button>
         {onUseCurrentLocation && (
           <button
+            type="button"
             suppressHydrationWarning
             onClick={onUseCurrentLocation}
             disabled={isLoading || isLocating}
-            className="flex items-center justify-center h-10 w-10 mr-2 rounded-full border-2 border-slate-700/80 text-white hover:border-accent-primary/40 hover:bg-white/5 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="mr-1.5 flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border-default bg-bg-secondary text-text-secondary transition-colors hover:border-border-light hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
             aria-label={locationLabel}
             title={locationLabel}
           >
-            {isLocating ? <Loader2 size={16} className="animate-spin" /> : <Navigation size={16} />}
+            {isLocating ? (
+              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Navigation size={15} aria-hidden="true" />
+            )}
           </button>
         )}
       </div>
 
       {showDropdown && (
-        <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-[60] bg-bg-primary rounded-xl border border-border-default p-3 shadow-[0_8px_30px_rgba(0,0,0,0.6)]">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-[11px] uppercase tracking-wide text-text-muted">Suggestions</p>
-            <p className="text-[11px] text-text-muted">Press Enter to search</p>
+        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-[60] rounded-xl border border-border-light bg-bg-card p-3 shadow-2xl">
+          <div className="mb-2 flex items-center justify-between px-1">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-text-muted">Suggestions</p>
+            <p className="text-[11px] text-text-muted">Enter to search</p>
           </div>
           <div className="space-y-3" id={listId} role="listbox" aria-label="Location suggestions">
             {isFetchingSuggestions && (
-              <div className="text-xs text-text-muted flex items-center gap-2">
-                <Loader2 size={12} className="animate-spin" /> Finding locations...
+              <div className="flex items-center gap-2 px-1 text-xs text-text-secondary">
+                <Loader2 size={12} className="animate-spin text-accent-primary" aria-hidden="true" /> Finding locations…
               </div>
             )}
 
             {groupedSuggestions.recent.length > 0 && (
               <div>
-                <p className="text-[11px] text-text-muted mb-1.5">Recent</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <p className="mb-1.5 px-1 text-[11px] font-medium text-text-muted">Recent</p>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {groupedSuggestions.recent.map((entry) => (
                     <button
                       key={`recent-${entry.value}`}
                       {...optionProps(entry)}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border-default bg-bg-secondary/40 text-sm text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer aria-selected:border-accent-primary"
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-border-default bg-bg-secondary/60 px-3 py-2 text-left text-sm text-text-primary transition-colors hover:border-border-light hover:bg-bg-card-hover aria-selected:border-accent-primary aria-selected:bg-accent-primary/10"
                     >
                       <span className="truncate">{entry.label ?? entry.value}</span>
-                      <Clock3 size={13} className="text-text-muted shrink-0" />
+                      <Clock3 size={13} className="shrink-0 text-text-muted" aria-hidden="true" />
                     </button>
                   ))}
                 </div>
@@ -342,19 +359,19 @@ export function SearchBar({
 
             {groupedSuggestions.live.length > 0 && (
               <div>
-                <p className="text-[11px] text-text-muted mb-1.5">Location Matches</p>
-                <div className="grid grid-cols-1 gap-2">
+                <p className="mb-1.5 px-1 text-[11px] font-medium text-text-muted">Matches</p>
+                <div className="grid grid-cols-1 gap-1.5">
                   {groupedSuggestions.live.map((entry) => (
                     <button
                       key={`live-${entry.value}-${entry.subtitle || ""}`}
                       {...optionProps(entry)}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border-default bg-bg-secondary/40 text-sm text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer aria-selected:border-accent-primary"
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-border-default bg-bg-secondary/60 px-3 py-2 text-left text-sm transition-colors hover:border-border-light hover:bg-bg-card-hover aria-selected:border-accent-primary aria-selected:bg-accent-primary/10"
                     >
                       <span className="min-w-0">
-                        <span className="truncate block text-text-primary">{entry.label ?? entry.value}</span>
-                        {entry.subtitle && <span className="truncate block text-[11px] text-text-muted">{entry.subtitle}</span>}
+                        <span className="block truncate font-medium text-text-primary">{entry.label ?? entry.value}</span>
+                        {entry.subtitle && <span className="block truncate text-xs text-text-secondary">{entry.subtitle}</span>}
                       </span>
-                      <MapPin size={13} className="text-accent-primary shrink-0" />
+                      <MapPin size={13} className="shrink-0 text-accent-primary" aria-hidden="true" />
                     </button>
                   ))}
                 </div>
@@ -363,16 +380,16 @@ export function SearchBar({
 
             {groupedSuggestions.popular.length > 0 && (
               <div>
-                <p className="text-[11px] text-text-muted mb-1.5">Popular Picks</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <p className="mb-1.5 px-1 text-[11px] font-medium text-text-muted">Popular cities</p>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {groupedSuggestions.popular.map((entry) => (
                     <button
                       key={`popular-${entry.value}`}
                       {...optionProps(entry)}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border-default bg-bg-secondary/40 text-sm text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer aria-selected:border-accent-primary"
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-border-default bg-bg-secondary/60 px-3 py-2 text-left text-sm text-text-secondary transition-colors hover:border-border-light hover:bg-bg-card-hover hover:text-text-primary aria-selected:border-accent-primary aria-selected:bg-accent-primary/10"
                     >
                       <span className="truncate">{entry.label ?? entry.value}</span>
-                      <Sparkles size={13} className="text-accent-primary shrink-0" />
+                      <Compass size={13} className="shrink-0 text-accent-primary" aria-hidden="true" />
                     </button>
                   ))}
                 </div>
@@ -380,7 +397,9 @@ export function SearchBar({
             )}
 
             {!isFetchingSuggestions && suggestions.length === 0 && query.trim().length >= 2 && (
-              <div className="text-xs text-text-muted">No location suggestions found. Press Enter to search directly.</div>
+              <div className="px-1 text-xs text-text-secondary">
+                No matching suggestions. Press Enter to search directly.
+              </div>
             )}
           </div>
         </div>
