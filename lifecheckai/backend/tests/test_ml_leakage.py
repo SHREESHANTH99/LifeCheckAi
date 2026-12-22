@@ -200,3 +200,39 @@ def test_nearby_ranks_cached_parquet_coordinates(monkeypatch):
     assert selected["distance_km"] == 0
     assert selected["resolved_place"]["city"] is None
     assert selected["frame"]["station_key"].unique().tolist() == ["1"]
+    assert selected["nearby_stations"][1].get("distance_km") is None
+    centroid_only = coordinates.loc[coordinates["station_id"].eq("2")]
+    monkeypatch.setattr(water_service, "_load_station_coordinates", lambda _: centroid_only)
+    centroid = water_service.select_records_by_coordinates(28.7, 77.2)
+    assert centroid["matched_station"]["coordinate_source"] == "city_centroid"
+    assert centroid["distance_km"] is None
+
+
+def test_impossible_ph_is_quarantined_before_station_aggregation():
+    records = _station_records().copy()
+    records.loc[:, "pH_Mean"] = 2150.02
+    records.loc[:, "pH_Min"] = -1
+    records.loc[:, "pH_Max"] = 2870
+    from lifecheckai.backend.app.services.ml_service import _station_readings
+
+    readings = _station_readings(records)
+    assert not readings.empty
+    assert readings[["ph", "ph_min", "ph_max"]].isna().all().all()
+
+
+def test_shift_signatures_quarantine_ranges_without_reassigning_values():
+    frame = pd.DataFrame([
+        [2019, 22, 4.5, 7.5, 5010, 2, 2, None],
+        [2020, 28, 7.7, 772, None, 2, 2, 430],
+        [2021, 7.2, None, None, 1.37, 500, 0.2, None],
+        [2024, 25, 7.2, 12, 1, 1, 7.5, 0.1],
+    ], columns=["Year", "Temp_Mean", "pH_Mean", "Conductivity_Mean", "BOD_Mean",
+                "Total_Coliform_Mean", "TDS_Mean", "Fluoride_Mean"])
+    frame = frame.reindex(columns=water_service.RECORD_COLUMNS)
+    frame["TDS_Min"] = frame["TDS_Mean"]
+    water_service.quarantine_shifted_columns(frame)
+    assert frame.loc[:2, ["TDS_Mean", "TDS_Min"]].isna().all().all()
+    assert pd.isna(frame.loc[0, "BOD_Mean"])
+    assert frame.loc[1, "pH_Mean"] == 7.7
+    assert pd.isna(frame.loc[2, "pH_Mean"])
+    assert frame.loc[3, "TDS_Mean"] == 7.5

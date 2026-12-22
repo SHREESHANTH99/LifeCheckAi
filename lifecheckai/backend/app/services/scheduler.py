@@ -1,25 +1,41 @@
 from __future__ import annotations
 
 import asyncio
+import errno
+import os
+import tempfile
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 from lifecheckai.backend.app.config import SCHEDULER_CITIES, SCHEDULER_INTERVAL_SECONDS
 from lifecheckai.backend.app.routes.safety import get_city_safety_snapshot
 
 
-import os
-import tempfile
-
 LOCK_FILE = os.path.join(tempfile.gettempdir(), "lifecheckai_scheduler.lock")
 
+
+def _try_lock(fd: int) -> bool:
+    try:
+        if os.name == "nt":
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if exc.errno not in (errno.EACCES, errno.EAGAIN):
+            raise
+        return False
+    return True
+
+
 async def scheduler() -> None:
+    fd = os.open(LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fd = os.open(LOCK_FILE, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        os.close(fd)
-    except OSError:
-        print("[SCHEDULER] Lock exists. Another worker is running the scheduler. Skipping.")
-        return
-        
-    try:
+        if not _try_lock(fd):
+            print("[SCHEDULER] Another worker holds the refresh lock. Skipping.")
+            return
         print("[SCHEDULER] Lock acquired. Starting refresh loop.")
         while True:
             for city in SCHEDULER_CITIES:
@@ -30,7 +46,4 @@ async def scheduler() -> None:
 
             await asyncio.sleep(SCHEDULER_INTERVAL_SECONDS)
     finally:
-        try:
-            os.remove(LOCK_FILE)
-        except OSError:
-            pass
+        os.close(fd)

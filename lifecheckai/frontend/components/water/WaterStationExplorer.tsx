@@ -86,7 +86,7 @@ export function WaterStationExplorer({ requestedState }: { requestedState: strin
         queryClient.setQueryData(waterKeys.trends(selected.state, match), nearby.trends);
         setSelection({ region: selected.state, station: match ?? "" });
         setNearbyMessage(selected.resolved_place?.coordinate_source && selected.resolved_place.coordinate_source !== "cpcb_station"
-          ? "Distance is estimated from an area reference point." : "");
+          ? "Matched by area. A verified station distance is unavailable." : "");
       } catch {
         if (id === request.current) setNearbyMessage("No nearby result is available. Choose a state and station above.");
       } finally {

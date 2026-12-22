@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import asyncio
 import logging
+import re
 
 from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
@@ -43,7 +44,7 @@ class GroundedChatResponse(ChatResponse):
 
 
 class ChatStreamRequest(BaseModel):
-    query: str = Field(min_length=1)
+    query: str = Field(min_length=1, max_length=1200)
     city: str = "Delhi"
     profile: str = "general"
     memory: list[dict] = Field(default_factory=list)
@@ -52,7 +53,7 @@ class ChatStreamRequest(BaseModel):
 @router.get("/ask", response_model=GroundedChatResponse)
 @router.get("/api/ask", response_model=GroundedChatResponse)
 async def ask(
-    query: str = Query(..., description="Natural-language environment or safety question"),
+    query: str = Query(..., min_length=1, max_length=1200, description="Natural-language environment or safety question"),
     user_profile: str | None = Query(
         None,
         description="Optional JSON encoded user profile for personalization",
@@ -132,19 +133,25 @@ async def ask(
             intent_detected=intent,
         )
 
-    await _add_grounding(normalized, safety_snapshot)
-    prompt = build_prompt(normalized, query, intent, profile)
-    try:
-        ai_response, ai_provider = await generate_response_async(prompt)
-    except Exception as exc:
-        logger.warning("Structured chat providers failed (%s).", type(exc).__name__)
-        ai_response, ai_provider = None, None
+    direct = _direct_reading(query, normalized)
+    if direct:
+        key, value = direct
+        ai_response = {"summary": value, "air": "", "weather": "", "water": "", "action": "", key: value}
+        ai_provider = "deterministic"
+    else:
+        await _add_grounding(normalized, safety_snapshot, intent)
+        prompt = build_prompt(normalized, query, intent, profile)
+        try:
+            ai_response, ai_provider = await generate_response_async(prompt)
+        except Exception as exc:
+            logger.warning("Structured chat providers failed (%s).", type(exc).__name__)
+            ai_response, ai_provider = None, None
     ai_sections = normalize_sections(ai_response)
-    used_ai = ai_sections is not None and ai_provider not in (None, "fallback")
-    record_provider(ai_provider if used_ai and ai_provider else "fallback")
-    sections = ai_sections if used_ai else build_fallback_sections(normalized, query, intent, profile)
+    used_ai = not direct and ai_sections is not None and ai_provider not in (None, "fallback")
+    record_provider("deterministic" if direct else ai_provider if used_ai and ai_provider else "fallback")
+    sections = ai_response if direct else ai_sections if used_ai else build_fallback_sections(normalized, query, intent, profile)
     source_payload = _source_payload(normalized)
-    if not used_ai:
+    if not used_ai and not direct:
         source_payload["ai_errors"] = "Providers returned no valid structured response."
 
     return GroundedChatResponse(
@@ -158,7 +165,7 @@ async def ask(
         structured_answer=StructuredAnswer(**sections),
         answer=render_sections(sections),
         model=ChatModelMeta(
-            provider=ai_provider if used_ai else "fallback",
+            provider="deterministic" if direct else ai_provider if used_ai else "fallback",
             used_ai=used_ai,
             fallback_used=not used_ai,
         ),
@@ -244,14 +251,18 @@ def _stream_chat_response(payload: ChatStreamRequest) -> StreamingResponse:
             critical = check_critical(normalized)
             provider = "safety_guard"
             text = ""
+            direct = _direct_reading(query, normalized)
             if critical:
                 text = critical["message"] + "\n\n" + _profile_action(
                     critical["recommendation"], {"type": profile},
                 )
+                if direct:
+                    text = direct[1] + "\n\n" + text
                 yield _event_stream("chunk", {"type": "chunk", "text": text})
             else:
                 profile_dict = {"type": profile} if profile else None
-                await _add_grounding(normalized, safety_snapshot)
+                if not direct:
+                    await _add_grounding(normalized, safety_snapshot, intent)
                 prompt = build_prompt(normalized, query, intent, profile_dict)
                 prompt += (
                     "\n\nSTREAMING RESPONSE FORMAT: Return a concise readable answer "
@@ -259,15 +270,19 @@ def _stream_chat_response(payload: ChatStreamRequest) -> StreamingResponse:
                     "Do not return JSON or code fences."
                 )
                 try:
-                    async for token in stream_response(prompt):
-                        if token["type"] == "reset":
-                            text = ""
+                    if direct:
+                        provider, text = "deterministic", direct[1]
+                        yield _event_stream("chunk", {"type": "chunk", "text": text, "provider": provider})
+                    else:
+                        async for token in stream_response(prompt):
+                            if token["type"] == "reset":
+                                text = ""
+                                provider = token["provider"]
+                                yield _event_stream("reset", {"type": "reset"})
+                                continue
+                            text += token["text"]
                             provider = token["provider"]
-                            yield _event_stream("reset", {"type": "reset"})
-                            continue
-                        text += token["text"]
-                        provider = token["provider"]
-                        yield _event_stream("chunk", {"type": "chunk", "text": token["text"], "provider": provider})
+                            yield _event_stream("chunk", {"type": "chunk", "text": token["text"], "provider": provider})
                 except Exception as exc:
                     logger.warning("Streaming chat providers failed (%s).", type(exc).__name__)
                     if text:
@@ -491,11 +506,43 @@ def _location_payload(data: dict) -> dict:
     }
 
 
-async def _add_grounding(data: dict, snapshot: dict) -> None:
+def _direct_reading(query: str, snapshot: dict) -> tuple[str, str] | None:
+    match = re.fullmatch(
+        r"(?i)(?:(?:what is|what's|show me) (?:the )?)?(?:current )?"
+        r"(aqi|temperature|humidity|uv index|tds|ph)(?: (?:in|at|for) [\w ,.-]+)?[?]?",
+        query.strip(),
+    )
+    if not match:
+        return None
+    name = match[1].lower()
+    source, field, unit = {
+        "aqi": ("air", "aqi", ""),
+        "temperature": ("weather", "temp", " °C"),
+        "humidity": ("weather", "humidity", "%"),
+        "uv index": ("weather", "uv_index", ""),
+        "tds": ("water", "latest_tds", " mg/L"),
+        "ph": ("water", "avg_ph", ""),
+    }[name]
+    reading = snapshot[source].get(field)
+    label = name.upper() if name in {"aqi", "tds"} else "pH" if name == "ph" else name
+    if reading is None:
+        return source, f"{label} is unavailable for {snapshot['city']}."
+    if source == "water":
+        qualifier = "Historical monitoring"
+    elif source == "air":
+        qualifier = "CAMS model estimate" if snapshot["air"].get("source") == "open_meteo" else "Reported air reading"
+    else:
+        qualifier = "Latest weather reading"
+    return source, f"{qualifier} for {snapshot['city']} shows {label} {reading:g}{unit}."
+
+
+async def _add_grounding(data: dict, snapshot: dict, intent: str) -> None:
+    if intent == "water":
+        return
     coordinates = snapshot.get("coordinates") or {}
     lat, lon = coordinates.get("lat"), coordinates.get("lon")
     alert_task = asyncio.to_thread(get_sachet_alerts)
-    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+    if intent in {"outdoor", "weather", "detailed"} and isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
         alerts, forecast = await asyncio.gather(
             alert_task, asyncio.to_thread(get_forecast, lat, lon), return_exceptions=True,
         )
@@ -505,8 +552,7 @@ async def _add_grounding(data: dict, snapshot: dict) -> None:
     regions = [str(data.get(field) or "").casefold() for field in ("city", "groundwater_state")]
     if isinstance(alerts, list):
         local = [alert for alert in alerts if any(region and region in str(alert.get("city") or "").casefold() for region in regions)]
-        unscoped = [{**alert, "scope": "area_unverified"} for alert in alerts if not alert.get("city")]
-        data["ndma_alerts"] = (local + unscoped)[:5]
+        data["ndma_alerts"] = local[:5]
     if isinstance(forecast, dict):
         data["safe_activity_window"] = forecast.get("safe_activity_window")
         data["forecast_timezone"] = forecast.get("timezone")

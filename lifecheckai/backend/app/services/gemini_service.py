@@ -7,8 +7,6 @@ import re
 from collections.abc import AsyncIterator
 
 import httpx
-from google import genai
-from google.genai import types
 
 from lifecheckai.backend.app.config import (
     DEEPSEEK_API_KEY,
@@ -20,21 +18,25 @@ from lifecheckai.backend.app.config import (
     GROQ_API_KEY,
     GROQ_BASE_URL,
     GROQ_MODEL,
+    LLM_FREE_TIER_CONFIRMED,
 )
 
 logger = logging.getLogger(__name__)
 
 
 async def _stream_gemini(model: str, prompt: str) -> AsyncIterator[str]:
-    if not GEMINI_API_KEY:
-        raise RuntimeError("Gemini API key is not configured.")
+    if not GEMINI_API_KEY or not LLM_FREE_TIER_CONFIRMED:
+        raise RuntimeError("Gemini free-tier access is not configured.")
+
+    from google import genai
+    from google.genai import types
 
     client = genai.Client(api_key=GEMINI_API_KEY)
     try:
         stream = await client.aio.models.generate_content_stream(
             model=model,
             contents=prompt,
-            config=types.GenerateContentConfig(temperature=0.7, top_p=0.9),
+            config=types.GenerateContentConfig(temperature=0.3, top_p=0.9, max_output_tokens=768),
         )
         async for response in stream:
             text = response.text
@@ -51,10 +53,10 @@ async def _stream_openai_compatible(
     model: str,
     prompt: str,
 ) -> AsyncIterator[str]:
-    if not api_key:
-        raise RuntimeError("Provider API key is not configured.")
+    if not api_key or not LLM_FREE_TIER_CONFIRMED:
+        raise RuntimeError("Provider free-tier access is not configured.")
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=10.0)) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=4.0)) as client:
         async with client.stream(
             "POST",
             f"{base_url.rstrip('/')}/chat/completions",
@@ -64,6 +66,7 @@ async def _stream_openai_compatible(
                 "temperature": 0.7,
                 "top_p": 0.9,
                 "stream": True,
+                "max_completion_tokens": 768,
                 "messages": [
                     {"role": "system", "content": "Follow the user instructions and respond accurately."},
                     {"role": "user", "content": prompt},
@@ -153,10 +156,11 @@ async def stream_response(prompt: str) -> AsyncIterator[dict[str, str]]:
     for provider, model, stream_factory in providers:
         emitted = False
         try:
-            async for text in stream_factory():
-                if text:
-                    emitted = True
-                    yield {"type": "chunk", "provider": provider, "text": text}
+            async with asyncio.timeout(12.0):
+                async for text in stream_factory():
+                    if text:
+                        emitted = True
+                        yield {"type": "chunk", "provider": provider, "text": text}
             if emitted:
                 return
             logger.warning("LLM provider %s model %s returned no text.", provider, model)
@@ -165,7 +169,7 @@ async def stream_response(prompt: str) -> AsyncIterator[dict[str, str]]:
                 "LLM provider %s model %s failed: %s",
                 provider,
                 model,
-                exc,
+                type(exc).__name__,
             )
             if emitted:
                 yield {"type": "reset", "provider": provider}

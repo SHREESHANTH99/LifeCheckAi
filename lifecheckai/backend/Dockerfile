@@ -10,4 +10,4 @@ COPY lifecheckai/backend/models ./lifecheckai/backend/models
 COPY lifecheckai/backend/train_pipeline.py ./lifecheckai/backend/train_pipeline.py
 USER 65532:65532
 EXPOSE 8000
-CMD ["gunicorn", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000", "--workers", "1", "lifecheckai.backend.app.main:app"]
+CMD ["uvicorn", "lifecheckai.backend.app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

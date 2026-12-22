@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 import os
 import subprocess
 import sys
@@ -122,7 +122,6 @@ def test_domestic_impact_rejects_invalid_location(client, params):
 
 
 def test_unknown_city_uses_geocoder_failure_without_default_place(client, monkeypatch):
-    monkeypatch.setattr(maps_service, "GOOGLE_MAPS_API_KEY", "")
     response = client.get("/api/water/domestic-impact", params={"city": "XyzNotARealCity999"})
     assert response.status_code == 404
     assert "station" not in response.json()
@@ -153,7 +152,6 @@ def test_guwahati_resolves_when_geocoding_providers_are_unavailable(client, monk
     ("Leh", "Ladakh", 34.1667, 77.5833),
 ])
 def test_keyless_pan_india_water_coverage(client, monkeypatch, city, state, lat, lon):
-    monkeypatch.setattr(maps_service, "GOOGLE_MAPS_API_KEY", "")
     maps_service._resolved.clear()
     maps_service._provider_cache.clear()
 
@@ -197,7 +195,7 @@ def test_cached_water_request_finishes_under_ten_ms(client, monkeypatch):
         assert sorted(elapsed)[2] < 0.01
 
 
-def test_prewarmed_assets_fit_worker_memory_budget():
+def test_lazy_startup_fits_worker_memory_budget():
     code = """
 import asyncio
 import sys
@@ -224,6 +222,13 @@ if sys.platform == 'win32':
     counters.size = ct.sizeof(counters)
     assert kernel.K32GetProcessMemoryInfo(HANDLE(kernel.GetCurrentProcess()), ct.byref(counters), counters.size)
     peak_bytes = counters.memory[0]
+elif sys.platform == 'linux':
+    import resource
+    with open('/proc/self/status') as status:
+        peak_bytes = next(int(line.split()[1]) * 1024 for line in status if line.startswith('VmHWM:'))
+    print('Linux worker VmHWM MiB', peak_bytes / 1024**2,
+          'ru_maxrss including pre-exec memory MiB', resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+    assert peak_bytes > 0
 else:
     import resource
     peak_bytes = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == 'darwin' else 1024)
@@ -232,4 +237,5 @@ print(peak_bytes / 1024 ** 2)
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=45,
                             env={**os.environ, "AUTO_TRAIN_ON_STARTUP": "false"})
     assert result.returncode == 0, result.stderr
-    assert float(result.stdout.splitlines()[-1]) < 500
+    print(result.stdout)
+    assert float(result.stdout.splitlines()[-1]) < 420

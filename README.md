@@ -50,7 +50,7 @@ The quantile models trained through 2020 and calibrated on observations from 202
 
 ## Serving footprint
 
-The keyless Windows probe used one FastAPI worker with startup training and scheduled refresh disabled. After startup and eight cities, the peak working set was **328.594 MiB**, below the **420 MiB** project budget. The median loopback response was **11.414 ms** for warmed, uncached coordinates and **1.973 ms** for cached repeats. Uncached p95 was **28.722 ms** and cached p95 was **4.644 ms**. These are local measurements.
+The [production repair report](PRODUCTION_REPAIR_REPORT.md) documents the current endpoint audit and memory measurements. The earlier v3 keyless Windows probe peaked at **328.594 MiB** after startup and eight cities. Its median loopback response was **11.414 ms** for warmed, uncached coordinates and **1.973 ms** for cached repeats.
 
 | Domestic serving artifact | Size |
 | --- | ---: |
@@ -58,6 +58,14 @@ The keyless Windows probe used one FastAPI worker with startup training and sche
 | `cpcb_river_latest.parquet` | 0.107246 MB |
 | `domestic_water_suite.joblib` | 5.065127 MB |
 | `domestic_water_metrics.json` | 0.071683 MB |
+
+## Independent free-tier deployment
+
+Create a new Render Free web service from the fork using [render.yaml](render.yaml). Use the repository root, Python 3.12.10, a single Uvicorn worker, and `/health`. Set `ALLOWED_ORIGINS` to the exact HTTPS origin of the new Vercel deployment. Keep `AUTO_TRAIN_ON_STARTUP=false` and `ENABLE_SCHEDULER=false`. Expect cold starts after idle periods. [Render Free limitations](https://render.com/docs/free)
+
+On Vercel, set the project root to `lifecheckai/frontend` and set `NEXT_PUBLIC_API_BASE_URL` to the new Render service URL before building. `NEXT_PUBLIC_ENABLE_REMOTE_VOICE=0` uses browser speech when available. The map uses Leaflet and OpenStreetMap tiles. Follow the public tile usage policy and attribution requirements when using the default tile service. [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
+
+Optional backend settings are `OPENAQ_API_KEY`, `NASA_FIRMS_MAP_KEY`, `SACHET_RSS_URL`, and either `UPSTASH_REDIS_REST_URL` plus `UPSTASH_REDIS_REST_TOKEN` or `REDIS_URL`. The API can use CAMS air estimates, serve a clear fire-availability status, and run without Redis. Configure `GEMINI_API_KEY` and `GROQ_API_KEY` with their model settings, and enable `LLM_FREE_TIER_CONFIRMED=true` only after confirming that both configured accounts and models qualify. Remote voice is optional via `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`. Keep all credentials on the backend. Google Maps billing and SpaceTimeDB are unnecessary for this deployment.
 
 ## Keyless local setup
 
@@ -82,7 +90,6 @@ In a second terminal, build and serve the frontend.
 ```powershell
 Set-Location lifecheckai/frontend
 $env:NEXT_PUBLIC_API_BASE_URL = 'http://127.0.0.1:8101'
-$env:NEXT_PUBLIC_LIFECHECK_KEYLESS = '1'
 npm ci
 npm run build
 npm run start -- --hostname 127.0.0.1 --port 3100
@@ -100,7 +107,7 @@ export ALLOWED_ORIGINS=http://127.0.0.1:3100
 
 ```bash
 cd lifecheckai/frontend
-export NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8101 NEXT_PUBLIC_LIFECHECK_KEYLESS=1
+export NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8101
 npm ci
 npm run build
 npm run start -- --hostname 127.0.0.1 --port 3100

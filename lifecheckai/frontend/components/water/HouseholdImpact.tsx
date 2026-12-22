@@ -37,7 +37,7 @@ function Assessment({ report, assessment, parameters, outlook }: {
   return (
     <section className="min-w-0 space-y-3 rounded-lg border border-border-default p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">{outlook ? "1-year outlook" : "Current conditions"}</h3>
+        <h3 className="font-semibold">{outlook ? "1-year outlook" : "Historical sample assessment"}</h3>
         <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${style}`}>{label}</span>
       </div>
       {assessment.hardness_band && <p className="text-sm">{assessment.hardness_band}</p>}

@@ -11,10 +11,8 @@ from pathlib import Path
 
 import httpx
 
-from ..config import GOOGLE_MAPS_API_KEY
 from ..utils.ttl_cache import TTLCache
 
-GOOGLE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
 OPEN_METEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 INDEX = Path(__file__).resolve().parents[2] / "data" / "borewell_latest_index.parquet"
 PIN_INDEX = INDEX.with_name("india_post_pin_index.parquet")
@@ -90,7 +88,9 @@ def warm_postcodes() -> tuple[dict, list[str]]:
     from pyarrow.parquet import ParquetFile
 
     with ParquetFile(PIN_INDEX) as source:
-        by_pin = {row["pin"]: row for row in source.read().to_pylist()}
+        by_pin = {}
+        for batch in source.iter_batches(batch_size=512, use_threads=False):
+            by_pin.update((row["pin"], row) for row in batch.to_pylist())
     return by_pin, sorted(by_pin)
 
 
@@ -122,7 +122,8 @@ def warm_gazetteer() -> tuple[dict[str, list[dict]], list[str]]:
     with ParquetFile(INDEX) as source:
         fields = ["state", "district", "station", "lat", "lon"]
         fields.extend(name for name in ("block", "village") if name in source.schema_arrow.names)
-        for row in source.read(columns=fields).to_pylist():
+        batches = source.iter_batches(batch_size=512, columns=fields, use_threads=False)
+        for row in (item for batch in batches for item in batch.to_pylist()):
             state, district = row["state"], row["district"]
             lat, lon = row["lat"], row["lon"]
             if not state or lat is None or lon is None or not coordinates_in_scope(lat, lon):
@@ -202,39 +203,6 @@ def _relevant(candidate: str, term: str, autocomplete: bool) -> bool:
     )
 
 
-async def _google(client: httpx.AsyncClient, query: str, autocomplete: bool) -> list[dict] | None:
-    if not GOOGLE_MAPS_API_KEY or GOOGLE_MAPS_API_KEY == "dummy":
-        return []
-    data = await _request(client, GOOGLE_URL, {"address": query, "key": GOOGLE_MAPS_API_KEY,
-                                               "region": "in", "components": "country:IN"})
-    if not data or data.get("status") not in {"OK", "ZERO_RESULTS"}:
-        return None
-    term, _ = _query_parts(query)
-    results = []
-    for row in data.get("results") or []:
-        if not autocomplete and row.get("partial_match"):
-            continue
-        components = {kind: field for field in row.get("address_components", []) for kind in field.get("types", [])}
-        if components.get("country", {}).get("short_name") != "IN":
-            continue
-        def component(kind: str) -> str | None:
-            return components.get(kind, {}).get("long_name")
-        state, district = component("administrative_area_level_1"), component("administrative_area_level_2")
-        if PIN.fullmatch(term):
-            if component("postal_code") != term:
-                continue
-        elif not any(_relevant(field.get("long_name", ""), term, autocomplete)
-                     for key, field in components.items() if key not in {"country", "political"}):
-            continue
-        address = row.get("formatted_address") or query
-        city = component("locality") or component("postal_town") or address.split(",")[0]
-        location = row.get("geometry", {}).get("location", {})
-        lat, lon = location.get("lat"), location.get("lng")
-        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and coordinates_in_scope(lat, lon):
-            results.append(_payload(city, state, district, lat, lon, "google", "geocoded", address))
-    return results
-
-
 async def _open_meteo(client: httpx.AsyncClient, query: str, autocomplete: bool) -> list[dict] | None:
     data = await _request(client, OPEN_METEO_URL, {
         "name": query, "count": 10, "language": "en", "format": "json", "countryCode": "IN",
@@ -290,9 +258,7 @@ async def resolve_location(city: str) -> dict | None:
     alias, _, qualifier = query.partition(",")
     provider_query = ALIASES.get(normalize(alias), alias) + (f",{qualifier}" if qualifier else "")
     async with httpx.AsyncClient(timeout=3.0) as client:
-        rows = await _lookup(client, _google, provider_query, False)
-        if not rows:
-            rows = await _lookup(client, _open_meteo, provider_query, False)
+        rows = await _lookup(client, _open_meteo, provider_query, False)
     if not rows:
         rows = _pin_matches(query, 1) if PIN.fullmatch(query) else _local_matches(query)
     if rows:
@@ -309,8 +275,7 @@ def get_coordinates(city: str) -> dict | None:
 
 async def _remote_suggestions(query: str) -> list[dict]:
     async with await asyncio.to_thread(httpx.AsyncClient, timeout=3.0) as client:
-        sources = await asyncio.gather(*(_lookup(client, provider, query, True) for provider in (_google, _open_meteo)))
-    return [row for source in sources for row in source]
+        return await _lookup(client, _open_meteo, query, True)
 
 
 async def suggest_locations(query: str, limit: int = 8) -> list[dict]:
@@ -327,12 +292,11 @@ async def suggest_locations(query: str, limit: int = 8) -> list[dict]:
     else:
         return []
 
-    cached_sources = [_provider_cache.get((provider.__name__, query.casefold(), True))
-                      for provider in (_google, _open_meteo)]
-    remote = [row for source in cached_sources if source is not None for row in source]
+    cached = _provider_cache.get((_open_meteo.__name__, query.casefold(), True))
+    remote = cached or []
     task_key = (asyncio.get_running_loop(), query.casefold())
     task = _suggestion_tasks.get(task_key)
-    if task is None and None in cached_sources and len(_suggestion_tasks) < 32:
+    if task is None and cached is None and len(_suggestion_tasks) < 32:
         task = asyncio.create_task(_remote_suggestions(query))
         _suggestion_tasks[task_key] = task
         task.add_done_callback(lambda _: _suggestion_tasks.pop(task_key, None))

@@ -20,7 +20,7 @@ def client(monkeypatch):
         "weather": {"temp": 29}, "water": {"latest_tds": 450},
     })
 
-    async def grounding(data, _snapshot):
+    async def grounding(data, _snapshot, _intent):
         data["forecast_timezone"] = "Asia/Kolkata"
 
     monkeypatch.setattr(chat, "_add_grounding", grounding)
@@ -41,6 +41,17 @@ def _events(response):
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     return [json.loads(line.removeprefix("data: ")) for line in response.text.splitlines() if line.startswith("data: ")]
+
+
+def test_direct_aqi_uses_the_snapshot_without_model_calls(client, monkeypatch):
+    _forbid_providers(monkeypatch)
+    data = client.get("/api/ask", params={"query": "What is the AQI in Delhi?"}).json()
+    assert data["model"]["provider"] == "deterministic"
+    assert "44" in data["structured_answer"]["air"]
+    assert data["structured_answer"]["water"] == ""
+    events = _events(client.post("/api/chat/stream", json={"query": "AQI in Delhi"}))
+    assert any(event.get("provider") == "deterministic" and "44" in event.get("text", "") for event in events)
+    assert events[-1]["type"] == "done"
 
 
 @pytest.mark.parametrize("transport", ["json", "sse"])
@@ -114,7 +125,7 @@ def test_provider_cascade_returns_success(client, monkeypatch, winner, attempts)
 
     monkeypatch.setitem(providers, "_stream_gemini", provider)
     monkeypatch.setitem(providers, "_stream_openai_compatible", compatible)
-    response = client.get("/api/ask", params={"query": "What is the current AQI?"})
+    response = client.get("/api/ask", params={"query": "Why might Delhi's AQI change during the day?"})
     assert response.status_code == 200
     assert calls == attempts
     payload = response.json()
@@ -127,7 +138,7 @@ def test_provider_cascade_returns_success(client, monkeypatch, winner, attempts)
         assert payload["model"]["fallback_used"] is True
 
     calls.clear()
-    events = _events(client.post("/api/chat/stream", json={"query": "What is the current AQI?"}))
+    events = _events(client.post("/api/chat/stream", json={"query": "Why might Delhi's AQI change during the day?"}))
     assert calls == attempts
     assert events[-1]["type"] == "done"
     assert not any(event["type"] == "error" for event in events)

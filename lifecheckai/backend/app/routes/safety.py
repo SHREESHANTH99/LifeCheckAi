@@ -19,12 +19,12 @@ from lifecheckai.backend.app.services.redis_service import (
     get_all_cities,
     save_city_data,
 )
-from lifecheckai.backend.app.services.firms_service import get_fire_feed
+from lifecheckai.backend.app.services.firms_service import firms_status, get_fire_feed
 from lifecheckai.backend.app.services.maps_service import CAPITALS, get_coordinates
 from lifecheckai.backend.app.services.maps_service import get_place_from_coordinates
 from lifecheckai.backend.app.services.maps_service import suggest_locations
 from lifecheckai.backend.app.services.open_meteo_service import get_forecast
-from lifecheckai.backend.app.services.pollen_service import get_pollen
+from lifecheckai.backend.app.services.pollen_service import POLLEN_AVAILABILITY_NOTE, get_pollen
 from lifecheckai.backend.app.services.runtime_state import (
     record_alerts,
     record_aqi,
@@ -131,7 +131,8 @@ def live_cities():
 async def map_city_aqi():
     results = await get_map_air_quality(list(MAP_CITIES.values()))
     return {"cities": [
-        {"city": city, "air": Air(**(result if isinstance(result, dict) else {}))}
+        {"city": city, "coordinates": {"lat": MAP_CITIES[city][0], "lon": MAP_CITIES[city][1]},
+         "air": Air(**(result if isinstance(result, dict) else {}))}
         for city, result in zip(MAP_CITIES, results)
     ]}
 
@@ -168,7 +169,7 @@ def nearby_fires(
     radius_km: float = Query(300, gt=0),
 ):
     fires, available = get_fire_feed(lat, lon, radius_km)
-    return {"source": "NASA FIRMS", "available": available, "fires": fires}
+    return {"source": "NASA FIRMS", "available": available, "provider": firms_status(), "fires": fires}
 
 
 def _is_v2_snapshot(snapshot: dict) -> bool:
@@ -270,7 +271,9 @@ def _build_snapshot(
     record_alerts(city, alerts)
 
     timestamp = datetime.now(timezone.utc).isoformat()
-    pollen = {"types": pollen_data, **pollen_result, "source": "google" if pollen_data else None}
+    pollen = {"types": pollen_data, **pollen_result, "source": "google" if pollen_data else None,
+              "available": bool(pollen_data),
+              "availability_note": None if pollen_data else POLLEN_AVAILABILITY_NOTE}
 
     response = SafetyResponse(
         city=city,

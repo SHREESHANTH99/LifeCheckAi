@@ -13,7 +13,7 @@ export class ApiError extends Error {
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ||
   process.env.NEXT_PUBLIC_API_URL ||
-  "http://127.0.0.1:8000";
+  (process.env.NODE_ENV === "production" ? "" : "http://127.0.0.1:8000");
 
 interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | undefined | null>;
@@ -23,7 +23,10 @@ export async function apiClient<T>(
   endpoint: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const { params, headers, ...customConfig } = options;
+  const { params, headers, signal, ...customConfig } = options;
+  if (!API_BASE && !endpoint.startsWith("http")) {
+    throw new ApiError(503, "The backend API address is not configured.");
+  }
 
   let urlString = endpoint.startsWith("http")
     ? endpoint
@@ -42,13 +45,22 @@ export async function apiClient<T>(
   const config: RequestInit = {
     method: options.method || "GET",
     headers: {
-      "Content-Type": "application/json",
+      ...(typeof options.body === "string" ? { "Content-Type": "application/json" } : {}),
       ...headers,
     },
     ...customConfig,
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25_000)]) : AbortSignal.timeout(25_000),
   };
 
-  const response = await fetch(urlString, config);
+  let response: Response;
+  try {
+    response = await fetch(urlString, config);
+  } catch (error) {
+    if (config.signal?.aborted && !signal?.aborted) {
+      throw new ApiError(504, "The backend is taking longer to respond. Try again shortly.");
+    }
+    throw error;
+  }
 
   if (!response.ok) {
     let errorMessage = `HTTP error ${response.status}: ${response.statusText}`;

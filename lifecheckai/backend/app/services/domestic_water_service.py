@@ -1,14 +1,17 @@
-﻿import json
+from __future__ import annotations
+
+import json
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.neighbors import BallTree
+if TYPE_CHECKING:
+    from sklearn.neighbors import BallTree
 
 from ..models.domestic_water import (
     DomesticWaterImpactResponse, ForecastMethod, HydrogeologyContext, Parameter,
@@ -37,6 +40,7 @@ RIVER_FIELDS = [
 ]
 _LOAD_LOCK = Lock()
 _impact_cache = TTLCache(512, 86400)
+_impact_locks = tuple(Lock() for _ in range(32))
 
 
 class DomesticWaterUnavailable(Exception):
@@ -58,7 +62,7 @@ def read_index(path: Path, fields: list[str], required: set[str]) -> pd.DataFram
         available = set(source.schema_arrow.names)
         if missing := required - available:
             raise ValueError(f"{path.name} lacks {sorted(missing)}")
-        frame = source.read(columns=[name for name in fields if name in available]).to_pandas()
+        frame = source.read(columns=[name for name in fields if name in available], use_threads=False).to_pandas(use_threads=False)
     for field in fields:
         if field not in available:
             frame[field] = np.nan
@@ -67,6 +71,8 @@ def read_index(path: Path, fields: list[str], required: set[str]) -> pd.DataFram
 
 
 def spatial_tree(frame: pd.DataFrame) -> BallTree:
+    from sklearn.neighbors import BallTree
+
     return BallTree(np.radians(frame[COORDINATES].to_numpy(dtype=float)), metric="haversine")
 
 
@@ -400,12 +406,13 @@ def get_domestic_impact(
     now = datetime.now(INDIA_TIME)
     key = (round(lat, 3), round(lon, 3), now.year, now.month)
     try:
-        report = _impact_cache.get(key)
-        if report is None or (report.latitude, report.longitude) != (lat, lon):
-            with _LOAD_LOCK:
-                store = load_store()
-            report = store.impact(lat, lon, None)
-            _impact_cache.put(key, report)
+        with _impact_locks[hash(key) % len(_impact_locks)]:
+            report = _impact_cache.get(key)
+            if report is None or (report.latitude, report.longitude) != (lat, lon):
+                with _LOAD_LOCK:
+                    store = load_store()
+                report = store.impact(lat, lon, None)
+                _impact_cache.put(key, report)
     except (OSError, ValueError, KeyError) as error:
         raise DomesticWaterUnavailable("Groundwater monitoring data or forecasts are unavailable.") from error
     label = (place or {}).get("display_name") or city or f"{lat:.3f}, {lon:.3f}"
@@ -420,4 +427,5 @@ def get_domestic_impact(
     return report.model_copy(update={
         "city": city, "resolved_place": label, "coverage_advisory": advisory,
         "resolution_source": (place or {}).get("resolution_source", "coordinate_input"),
+        "sample_age_days": max(0, (now.date() - report.station.sample_date).days),
     })

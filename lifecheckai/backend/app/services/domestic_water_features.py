@@ -1,6 +1,5 @@
 import numpy as np
 import pandas as pd
-from sklearn.neighbors import BallTree
 
 
 COORDINATES = ["lat", "lon"]
@@ -48,6 +47,8 @@ class Neighbors:
         samples = source.dropna(subset=[field]).drop_duplicates("station_id", keep="last")
         self.ids = samples["station_id"].to_numpy()
         self.values = samples[field].to_numpy(dtype=float)
+        from sklearn.neighbors import BallTree
+
         self.tree = BallTree(np.radians(samples[COORDINATES].to_numpy()), metric="haversine") if len(samples) else None
 
     def query(self, points, exclude, count=NEIGHBORS):

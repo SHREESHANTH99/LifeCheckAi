@@ -96,16 +96,26 @@ def test_open_meteo_reuses_current_and_hourly_response(monkeypatch):
     assert calls == [open_meteo_service.WEATHER_URL]
 
 
-def test_air_prefers_ground_station_and_weather_403_falls_back(monkeypatch):
-    monkeypatch.setattr(weather_service, "GOOGLE_API_KEY", "mock")
+@pytest.mark.parametrize(("status", "expected_attempts"), [(502, 2), (400, 1)])
+def test_open_meteo_retries_transient_forecast_errors(monkeypatch, status, expected_attempts):
+    request = httpx.Request("GET", open_meteo_service.WEATHER_URL)
+    payload = {"hourly": {"time": ["2026-12-11T06:00"]}}
+    attempts = []
 
-    def forbidden(*args, **kwargs):
-        response = requests.Response()
-        response.status_code = 403
-        return response
+    def fetch(*args):
+        attempts.append(args)
+        if len(attempts) == 1:
+            response = httpx.Response(status, request=request)
+            response.raise_for_status()
+        return payload
 
-    monkeypatch.setattr(requests, "get", forbidden)
-    monkeypatch.setattr(requests, "post", forbidden)
+    monkeypatch.setattr(open_meteo_service, "_fetch", fetch)
+    result = open_meteo_service._load(open_meteo_service.WEATHER_URL, 26.2183, 78.1828)
+    assert len(attempts) == expected_attempts
+    assert result == (payload if expected_attempts == 2 else None)
+
+
+def test_air_prefers_ground_station_and_weather_uses_open_meteo(monkeypatch):
     monkeypatch.setattr(air_service, "get_openaq_air", lambda *_: {"source": "openaq_v3"})
     monkeypatch.setattr(air_service, "get_open_meteo_air", lambda *_: {"source": "open_meteo"})
     monkeypatch.setattr(weather_service, "get_open_meteo_weather", lambda *_: {"source": "open_meteo"})
@@ -244,3 +254,21 @@ def test_firms_missing_key_skips_network(monkeypatch):
     monkeypatch.setattr(firms_service, "NASA_FIRMS_MAP_KEY", None)
     monkeypatch.setattr(firms_service, "_load_fires", lambda *_: pytest.fail("Unexpected network request"))
     assert firms_service.get_nearby_fires(28.6, 77.2) == []
+
+
+@pytest.mark.parametrize(("body", "status", "available"), [
+    ("latitude,longitude,frp,confidence,acq_date,acq_time\n", "available", True),
+    ("Invalid MAP KEY", "invalid_key", False),
+])
+def test_firms_distinguishes_empty_success_and_auth_failure(monkeypatch, body, status, available):
+    monkeypatch.setattr(firms_service, "NASA_FIRMS_MAP_KEY", "fixture")
+    monkeypatch.setattr(firms_service, "_retry_at", 0)
+    firms_service._load_fires.cache_clear()
+    monkeypatch.setattr(firms_service.httpx, "get", lambda url, **_: httpx.Response(
+        200, request=httpx.Request("GET", url), text=body,
+    ))
+    try:
+        assert firms_service.get_fire_feed(28.6, 77.2) == ([], available)
+        assert firms_service.firms_status()["status"] == status
+    finally:
+        firms_service._load_fires.cache_clear()

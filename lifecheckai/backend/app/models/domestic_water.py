@@ -139,6 +139,7 @@ class DomesticWaterImpactResponse(ResponseModel):
     coverage_mode: Literal["local_station", "nearby_station", "nearest_regional_fallback"]
     coverage_advisory: str | None
     spatial_confidence: Literal["low", "medium", "high"]
+    sample_age_days: int | None = Field(default=None, ge=0)
     station: StationProvenance
     hydrogeology: HydrogeologyContext
     readings: dict[Parameter, ParameterReading]

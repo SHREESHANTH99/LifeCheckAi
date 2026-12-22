@@ -1,9 +1,10 @@
+import { API_BASE } from "@/lib/api/client";
 import React, { useEffect, useState } from 'react';
 import { Activity, Brain, CloudSun, MapPin, RefreshCw, Thermometer, Waves } from 'lucide-react';
 import { AgentRulesPanel, type AgentAction as RulesAgentAction } from '@/components/agent/AgentRulesPanel';
 import { ConversationMemory, MemoryItem } from './ConversationMemory';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8000';
+
 
 type SafetyContext = {
   city: string;

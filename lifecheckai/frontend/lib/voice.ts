@@ -1,7 +1,5 @@
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  "http://127.0.0.1:8000";
+import { API_BASE } from "@/lib/api/client";
+
 
 export interface SpeakOptions {
   onStart?: () => void;
@@ -93,7 +91,8 @@ function speakWithBrowserFallback(text: string, options: SpeakOptions): Promise<
 
     const voices = window.speechSynthesis.getVoices();
     const voice =
-      voices.find((candidate) => /en/i.test(candidate.lang) && /google|microsoft|natural/i.test(candidate.name)) ||
+      voices.find((candidate) => candidate.localService && /^en-IN$/i.test(candidate.lang)) ||
+      voices.find((candidate) => candidate.localService && /^en/i.test(candidate.lang)) ||
       voices.find((candidate) => /en/i.test(candidate.lang)) ||
       voices[0];
     if (voice) utterance.voice = voice;
@@ -144,6 +143,14 @@ export async function speakText(text: string, options: SpeakOptions = {}): Promi
   stopSpeaking();
   const request = new AbortController();
   currentRequest = request;
+  if (process.env.NEXT_PUBLIC_ENABLE_REMOTE_VOICE !== "1" && "speechSynthesis" in window) {
+    try {
+      await speakWithBrowserFallback(text, options);
+      return;
+    } catch {
+      if (request.signal.aborted) return;
+    }
+  }
   const chunks = splitSpeechText(text, 600);
   for (let index = 0; index < chunks.length; index += 1) {
     if (request.signal.aborted) return;
@@ -152,7 +159,7 @@ export async function speakText(text: string, options: SpeakOptions = {}): Promi
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: chunks[index] }),
-        signal: request.signal,
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(8000)]),
       });
       if (!response.ok) {
         throw new Error(`Speech service returned ${response.status}.`);

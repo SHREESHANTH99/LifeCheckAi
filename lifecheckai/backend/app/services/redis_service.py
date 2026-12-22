@@ -29,13 +29,16 @@ redis.call('EXPIRE', KEYS[1], ARGV[3])
 class StateStore:
     def __init__(self):
         self.client = None
-        if UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN:
-            self.client = UpstashRedis(
-                UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
-                rest_retries=0, allow_telemetry=False,
-            )
-        elif REDIS_URL:
-            self.client = LocalRedis.from_url(REDIS_URL, decode_responses=True, socket_timeout=2, socket_connect_timeout=2)
+        try:
+            if UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN:
+                self.client = UpstashRedis(
+                    UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
+                    rest_retries=0, allow_telemetry=False,
+                )
+            elif REDIS_URL:
+                self.client = LocalRedis.from_url(REDIS_URL, decode_responses=True, socket_timeout=2, socket_connect_timeout=2)
+        except ValueError:
+            logger.warning("Redis configuration is invalid. Using local state.")
         self.memory = {}
         self.lock = RLock()
         self.retry_after = 0.0
@@ -52,7 +55,12 @@ class StateStore:
 
     @staticmethod
     def _decode(value):
-        return json.loads(value) if isinstance(value, (str, bytes)) else value
+        if isinstance(value, (str, bytes)):
+            try:
+                return json.loads(value)
+            except (ValueError, UnicodeError):
+                return None
+        return value
 
     def _prune(self):
         now = time()
@@ -77,8 +85,8 @@ class StateStore:
     def get(self, name):
         key = PREFIX + name
         ok, value = self._remote(lambda redis: redis.get(key))
-        if ok:
-            return self._decode(value)
+        if ok and (decoded := self._decode(value)) is not None:
+            return decoded
         with self.lock:
             self._prune()
             return self.memory.get(key, (None, None))[1]
@@ -93,7 +101,7 @@ class StateStore:
                 cursor, keys = redis.scan(cursor, match=prefix + "*", count=100)
                 if keys:
                     values = redis.mget(*keys) if isinstance(redis, UpstashRedis) else redis.mget(keys)
-                    result.extend(self._decode(value) for value in values if value is not None)
+                    result.extend(item for value in values if isinstance(item := self._decode(value), dict))
                 if int(cursor) == 0:
                     return result
 
@@ -123,7 +131,7 @@ class StateStore:
         key = PREFIX + name
         ok, rows = self._remote(lambda redis: redis.lrange(key, -limit, -1))
         if ok:
-            return [self._decode(row) for row in rows]
+            return [item for row in rows if (item := self._decode(row)) is not None]
         with self.lock:
             self._prune()
             return self.memory.get(key, (None, []))[1][-limit:]

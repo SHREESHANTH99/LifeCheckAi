@@ -1,5 +1,7 @@
 "use client";
 
+import { API_BASE } from "@/lib/api/client";
+
 import { motion, AnimatePresence } from "framer-motion";
 import { Activity, CheckCircle2, Lock, Shield, ShieldCheck, XCircle } from "lucide-react";
 
@@ -24,7 +26,7 @@ export function AgentRulesPanel({ actions, lastConfidence, isActive, className =
   const [blocked, setBlocked] = useState<string[]>([]);
 
   useEffect(() => {
-    const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000";
+
     fetch(`${API_BASE}/api/safety-rules`)
       .then(res => res.json())
       .then(data => {

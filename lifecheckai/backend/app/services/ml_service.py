@@ -5,22 +5,14 @@ from functools import lru_cache
 import logging
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
+from threading import Lock
+from typing import TYPE_CHECKING, Any
 
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.metrics import (
-    accuracy_score,
-    average_precision_score,
-    confusion_matrix,
-    f1_score,
-    precision_score,
-    recall_score,
-    roc_auc_score,
-)
-from sklearn.model_selection import GroupKFold
-from lightgbm import LGBMClassifier
+if TYPE_CHECKING:
+    from lightgbm import LGBMClassifier
 
 from lifecheckai.backend.app.services.water_service import (
     PARAMETER_COLUMN_MAP,
@@ -30,14 +22,17 @@ from lifecheckai.backend.app.services.water_service import (
     get_water_dataframe,
     select_records,
     select_records_by_coordinates,
+    validated_water_triplet,
+    validated_water_values,
 )
 from lifecheckai.backend.app.utils.rules import evaluate_bis_is10500
 
 logger = logging.getLogger(__name__)
 
-MODEL_VERSION = "water-chemical-lightgbm-v3"
+MODEL_VERSION = "water-chemical-lightgbm-v6"
 MODEL_DIR = Path(__file__).resolve().parents[2] / "models"
 MODEL_PATH = MODEL_DIR / "water_quality_model.joblib"
+_model_lock = Lock()
 TARGET = "will_breach_chemical_bis_next_year"
 TRAIN_THROUGH_YEAR = 2022
 HOLDOUT_TARGET_YEAR = 2024
@@ -141,13 +136,12 @@ def _station_readings(records: pd.DataFrame) -> pd.DataFrame:
         "year": pd.to_numeric(records["Year"], errors="coerce"),
         "state": records["State"].fillna("").map(_normalize_text),
         "station_code": records["station_key"].fillna("").map(_normalize_text),
-        "water_source": records.get("water_source", pd.Series("groundwater", index=records.index)).fillna("groundwater"),
+        "water_source": records.get("water_source", pd.Series("groundwater", index=records.index)).astype("string").fillna("groundwater"),
     })
     values = {}
     for parameter in READINGS:
         columns = READING_COLUMNS.get(parameter, (parameter,))
-        observations = records.reindex(columns=columns).apply(pd.to_numeric, errors="coerce")
-        observations = observations.replace([np.inf, -np.inf], np.nan)
+        observations, _ = validated_water_triplet(records, columns, parameter)
         values[parameter] = observations.iloc[:, 0]
         values[f"{parameter}_min"] = observations.min(axis=1)
         values[f"{parameter}_max"] = observations.max(axis=1)
@@ -212,6 +206,8 @@ def temporal_split(labeled: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 def station_group_folds(labeled: pd.DataFrame):
+    from sklearn.model_selection import GroupKFold
+
     return GroupKFold(n_splits=5).split(labeled, groups=labeled["station_code"])
 
 
@@ -241,6 +237,8 @@ def _features(rows: pd.DataFrame, histories: dict[str, pd.DataFrame]) -> pd.Data
 
 
 def _fit_classifier(training: pd.DataFrame) -> tuple[LGBMClassifier, dict[str, pd.DataFrame]]:
+    from lightgbm import LGBMClassifier
+
     histories = _fit_breach_history(training)
     model = LGBMClassifier(
         objective="binary", n_estimators=200, learning_rate=0.05, max_depth=5, num_leaves=15,
@@ -258,10 +256,14 @@ def _probabilities(model: LGBMClassifier, features: pd.DataFrame) -> np.ndarray:
 
 
 def _roc_auc(labels: pd.Series, probabilities: np.ndarray) -> float | None:
+    from sklearn.metrics import roc_auc_score
+
     return round(float(roc_auc_score(labels, probabilities)), 4) if labels.nunique() == 2 else None
 
 
 def _classification_metrics(labels: pd.Series, probabilities: np.ndarray) -> dict:
+    from sklearn.metrics import accuracy_score, average_precision_score, confusion_matrix, f1_score, precision_score, recall_score
+
     predicted = probabilities >= 0.5
     return {
         "accuracy": round(accuracy_score(labels, predicted), 4),
@@ -379,7 +381,8 @@ def _load_model(modified_ns: int) -> dict:
 
 def _ensure_model() -> dict:
     try:
-        return _load_model(MODEL_PATH.stat().st_mtime_ns)
+        with _model_lock:
+            return _load_model(MODEL_PATH.stat().st_mtime_ns)
     except (OSError, EOFError, ValueError, ImportError, AttributeError, TypeError):
         return {}
 
@@ -488,12 +491,8 @@ def _trend_direction(values: list[float | None]) -> str:
 
 
 def _shap_drivers(model: LGBMClassifier, features: pd.DataFrame) -> list[dict]:
-    from shap import TreeExplainer
-
-    values = TreeExplainer(model.booster_)(features).values
-    if values.ndim == 3:
-        values = values[:, :, 1]
-    strongest = sorted(zip(features.columns, values[0]), key=lambda item: abs(item[1]), reverse=True)[:3]
+    contributions = model.booster_.predict(features, pred_contrib=True, num_threads=1)[0, :-1]
+    strongest = sorted(zip(features.columns, contributions), key=lambda item: abs(item[1]), reverse=True)[:3]
     return [
         {"feature": feature, "impact": float(impact), "direction": "increases_risk" if impact > 0 else "decreases_risk"}
         for feature, impact in strongest
@@ -577,6 +576,8 @@ def _build_prediction(selection: dict) -> dict | None:
         "resolved_place": selection.get("resolved_place"),
         "nearby_stations": selection.get("nearby_stations", []),
         "year": latest_year,
+        "freshness": {"kind": "historical", "latest_sample_year": latest_year},
+        "spatial_basis": (matched_station or {}).get("coordinate_source"),
         "available_years": sorted(panel["year"].unique().tolist()),
         "sample_count": len(latest_frame),
         "station_count": len(latest),
@@ -629,7 +630,7 @@ def _build_trends(selection: dict) -> dict | None:
         year_frame = frame[frame["Year"] == year]
         sample_counts[str(year)] = int(len(year_frame))
         for parameter, column in PARAMETER_COLUMN_MAP.items():
-            value = _safe_float(year_frame[column].mean()) if column in year_frame.columns else None
+            value = _safe_float(validated_water_values(year_frame[column], parameter).mean()) if column in year_frame else None
             parameter_series[parameter].append(value)
 
     overview = {}
@@ -662,6 +663,8 @@ def _build_trends(selection: dict) -> dict | None:
         "resolved_place": selection.get("resolved_place"),
         "nearby_stations": selection.get("nearby_stations", []),
         "years": years,
+        "freshness": {"kind": "historical", "latest_sample_year": years[-1] if years else None},
+        "spatial_basis": (matched_station or {}).get("coordinate_source"),
         "parameters": parameter_series,
         "sample_counts": sample_counts,
         "overview": overview,
@@ -696,7 +699,9 @@ def get_nearby_insights(lat: float, lon: float) -> dict | None:
     }
 
 
-def get_metrics() -> dict:
+def get_metrics(*, load: bool = True) -> dict:
+    if not load and not _load_model.cache_info().currsize:
+        return {}
     bundle = _ensure_model()
     if not bundle:
         return {"error": "Model is unavailable."}
